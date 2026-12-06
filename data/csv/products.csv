@@ -1,0 +1,6 @@
+prod_name,category,price,is_enabled,description
+Margherita,Pizza,7.5,true,Pizza classica con pomodoro e mozzarella
+Diavola,Pizza,9.0,true,Pizza con salame piccante
+Coca Cola 33cl,Bibita,2.5,true,Bibita gassata
+Tiramisu,Dolce,5.0,true,Dolce al mascarpone e caffè
+Pizza del Mese,Pizza,11.5,false,Prodotto temporaneamente non disponibile

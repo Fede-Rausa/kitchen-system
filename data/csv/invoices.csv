@@ -1,0 +1,4 @@
+invoice_id,customer_name,base_price,tot_discounts,final_price,timestamp,notes
+1001,Mario Rossi,20.0,0.0,20.0,2026-08-20 12:15:00,""
+1002,Giulia Bianchi,14.0,2.0,12.0,2026-08-20 13:45:00,Coupon ESTATE
+1003,Luca Verdi,7.5,0.0,7.5,2026-08-21 19:10:00,""

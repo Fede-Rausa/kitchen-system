@@ -1,0 +1,8 @@
+customtkinter
+pandas
+polars
+CTkMessagebox
+win32printing
+matplotlib
+CTkMenuBarPlus
+CTkColorPicker

@@ -20,10 +20,10 @@ class invoice_panel(ctk.CTkScrollableFrame):
         self.container.grid_columnconfigure(1, weight=1)
         
         r = 0 
-        ctk.CTkLabel(self.container, text = 'session id').grid(row=r, column=0, sticky='ew', pady = padding_y)
-        self.session_id_var = ctk.StringVar(self, value=self.parent.dc.next_session_id()) #activated only once, when the app starts
-        self.session_id_label = ctk.CTkLabel(self.container, textvariable = self.session_id_var)
-        self.session_id_label.grid(row=r, column=1, sticky='ew', pady = padding_y, padx=padding_x)
+        #ctk.CTkLabel(self.container, text = 'session id').grid(row=r, column=0, sticky='ew', pady = padding_y)
+        #self.session_id_var = ctk.StringVar(self, value=self.parent.dc.next_session_id()) #activated only once, when the app starts
+        #self.session_id_label = ctk.CTkLabel(self.container, textvariable = self.session_id_var)
+        #self.session_id_label.grid(row=r, column=1, sticky='ew', pady = padding_y, padx=padding_x)
 
         r += 1
         ctk.CTkLabel(self.container, text = 'invoice id').grid(row=r, column=0, sticky='ew', pady = padding_y)
@@ -109,7 +109,7 @@ class invoice_panel(ctk.CTkScrollableFrame):
         tot_discount = 0
 
         invoice_dict = {
-            'session_id' : self.session_id_var.get(),
+            #'session_id' : self.session_id_var.get(),
             'invoice_id' : self.invoice_id_label.get(),
             'customer_name' : self.customer_name.get().replace(';', ' ').replace(',', ' '),
             'base_price' : price,

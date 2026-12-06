@@ -2,12 +2,12 @@
 import customtkinter as ctk
 import polars as pl
 from ks.ctk_items.ctk_spinbox import CTkSpinbox
-from ks.ks_ui.ks_order_spinqty import order_spinbox_panel
-from ks.ks_ui.ks_invoice_panel import invoice_panel
+from ks.ui.ks_order_spinqty import order_spinbox_panel
+from ks.ui.ks_invoice_panel import invoice_panel
 from ks.datacenter.ks_datacenter import datacenter
 from ks.datacenter.ks_general_settings import settings
-from ks.ks_ui.ks_confirm_panel import confirm_panel
-from ks.ks_ui.ks_remainder import RemainderBox
+from ks.ui.ks_confirm_panel import confirm_panel
+from ks.ui.ks_remainder import RemainderBox
 
 
 class cassa(ctk.CTkFrame):

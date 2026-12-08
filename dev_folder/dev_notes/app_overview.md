@@ -49,7 +49,13 @@ All'utente deve essere data una struttura dei dati inizialmente rigida e non mod
 
 ## gestione progetti
 
-gestione progetti (pannello in sessione di apertura): create new project | open project | create demo project | delete project
+gestione progetti (pannello in sessione di apertura): create new project | open project | create demo project | delete project | merge projects
+
+
+Con create demo project si crea un progetto di demo con dati inventati.
+Con create new si creano tabelle vuote, senza dati.
+Con merge projects si selezionano due o più progetti esistenti, si crea una nuova tabella projects (colonne: prject id, project name) e si aggiunge la colonna project id a tutte le tabelle di tutti i progetti. Infine si crea una pk composita per tutte le tabelle, utilizzando la pk di ciascuna con la colonna project id (unione di strighe con separatore o operazione matematica?).
+
 
 Ogni progetto è una cartella autonoma presente dentro projects, dove projects è nella stessa folder in cui si trova il file .exe / il venv python. Dentro projects ogni cartella è un progetto, ed è nominata con il nome del progetto.
 

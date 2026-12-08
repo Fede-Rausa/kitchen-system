@@ -7,6 +7,7 @@ Table orders_products {
   invoice_id int [not null]
   prod_id int [not null]
   qty int [not null]
+  unit_price float
 }
 
 Table orders_menu_used {
@@ -14,6 +15,7 @@ Table orders_menu_used {
   invoice_id int [not null]
   menu_id int [not null]
   qty int [not null]
+  unit_discount float
 }
 
 Table orders_voucher_used {
@@ -21,6 +23,7 @@ Table orders_voucher_used {
   invoice_id int [not null]
   voucher_id int [not null]
   qty int [not null]
+  voucher_value float
 }
 
 
@@ -58,22 +61,24 @@ Table products {
     prod_price float [not null]
     category_id int [not null]
     recipe_id int [not null]
-    is_active bool
+    is_active bool [not null]
 }
 
 Table categories {
     cat_id int [pk]
+    cat_name text
     color text
-    is_active bool
+    is_active bool [not null]
 }
 
 
 Table menu_discounts {
     menu_id int [pk]
+    menu_name text [not null]
     discount_amount float [not null]
     base_price float
     final_price float
-    is_active bool
+    is_active bool [not null]
 }
 
 
@@ -87,12 +92,13 @@ Table menu_rules {
 
 Table voucher_types {
     voucher_id int [pk]
+    voucher_name text [not null]
     voucher_type text //can be category, product, menu, custom
     price float [not null] //what you pay to buy the voucher
     value float [not null] //should be lower than price, is used to pay with the voucher
     expiration_date date
     description text
-    is_active bool
+    is_active bool [not null]
     printer_template text [not null]
 }
 
@@ -112,15 +118,14 @@ Table ingredients {
     unit_price float
     package_price float
     package_units float
-    is_active bool
+    is_active bool [not null]
 }
 
 Table recipes {
     recipe_id int [pk]
-    recipe_name text [not null]
-    prod_id int [not null]
+    prod_id int [not null, unique]
     prod_qty int
-    is_active bool
+    is_active bool [not null]
 }
 
 Table ingredients_recipes {
@@ -131,7 +136,7 @@ Table ingredients_recipes {
     ing_uom text
 }
 
-Ref: recipes.prod_id > products.prod_id
+Ref: recipes.prod_id - products.prod_id
 Ref: ingredients_recipes.recipe_id > recipes.recipe_id
 Ref: ingredients_recipes.ing_id > ingredients.ing_id
 
@@ -156,7 +161,7 @@ Table ingredients_inventory {
     ing_uom text
     measurement_record_date date
     measurement_record_time time
-    is_active bool
+    is_active bool [not null]
 }
 
 Ref: ingredients_inventory.expense_id > expenses.expense_id

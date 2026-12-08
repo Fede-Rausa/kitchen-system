@@ -1,0 +1,127 @@
+{
+    "text5": {
+        "boxType": "textBox",
+        "fontfamily": "Calibri",
+        "fontsize": 50,
+        "fontweight": 700,
+        "leftspace": 50,
+        "topspace": 30,
+        "text": "----- PANINOTECA -------",
+        "linespace": 30
+    },
+    "text6": {
+        "boxType": "draw_with_text_ASCII",
+        "fontfamily": "Lucida Console",
+        "fontsize": 9,
+        "leftspace": 100,
+        "topspace": 50,
+        "text": "_______________________________  _____  ____  ___\n\\______   \\_   _____/\\______   \\/  _  \\ \\   \\/  /\n |       _/|    __)_  |     ___/  /_\\  \\ \\     / \n |    |   \\|        \\ |    |  /    |    \\/     \\ \n |____|_  /_______  / |____|  \\____|__  /___/\\  \\\n        \\/        \\/                  \\/      \\_/"
+    },
+    "text7": {
+        "boxType": "textBox",
+        "fontfamily": "Arial",
+        "fontsize": 20,
+        "fontweight": 400,
+        "leftspace": 50,
+        "topspace": 30,
+        "text": "\nto preview the editor in a pdf file, on Windows 11,\nselect the printer \"Microsoft Print to PDF\"\nand make an order. If you overwrite an existing pdf file,\nplease be sure that the file is not open\nby another application, otherwise the order will fail.\n\n\nTo make ASCII drawings you could use this websites:\nto convert text to ASCII art:\nhttps://patorjk.com/software/taag/\n\nto convert image to ASCII:\nhttps://itoa.hex.dance/\n\nsome ASCII art examples:\nhttps://www.asciiart.eu/\n\nto get bold font set font weight to 700 or higher\nto get standard font set it to 400 or lower.\nYou cannot use bold fonts on ASCII drawings, for mathematical estetic reasons.\n\n=============================\n",
+        "linespace": 30
+    },
+    "text9": {
+        "boxType": "order id",
+        "fontfamily": "Arial",
+        "fontsize": 20,
+        "fontweight": 400,
+        "leftspace": 50,
+        "topspace": 30,
+        "prev": "order id",
+        "post": ""
+    },
+    "text10": {
+        "boxType": "textBox",
+        "fontfamily": "Arial",
+        "fontsize": 20,
+        "fontweight": 400,
+        "leftspace": 50,
+        "topspace": 30,
+        "text": "=============\nbuy list:",
+        "linespace": 30
+    },
+    "text11": {
+        "boxType": "prodBox",
+        "fontfamily": "Arial",
+        "fontsize": 20,
+        "fontweight": 400,
+        "leftspace": 50,
+        "topspace": 30,
+        "show_quantity": true,
+        "show_price": true,
+        "show_unpurchased": false,
+        "prev": "",
+        "in0": "           x",
+        "in1": "      \u20ac",
+        "post": "",
+        "linespace": 30
+    },
+    "text12": {
+        "boxType": "total price",
+        "fontfamily": "Arial",
+        "fontsize": 20,
+        "fontweight": 400,
+        "leftspace": 50,
+        "topspace": 30,
+        "prev": "tot price: \u20ac",
+        "post": ""
+    },
+    "text13": {
+        "boxType": "total discount",
+        "fontfamily": "Arial",
+        "fontsize": 20,
+        "fontweight": 400,
+        "leftspace": 50,
+        "topspace": 30,
+        "prev": "tot discount: \u20ac",
+        "post": ""
+    },
+    "text15": {
+        "boxType": "textBox",
+        "fontfamily": "Arial",
+        "fontsize": 20,
+        "fontweight": 400,
+        "leftspace": 50,
+        "topspace": 30,
+        "text": "\nOrder notes:",
+        "linespace": 30
+    },
+    "text16": {
+        "boxType": "noteBox",
+        "fontfamily": "Arial",
+        "fontsize": 20,
+        "fontweight": 400,
+        "leftspace": 50,
+        "topspace": 30,
+        "prev": "",
+        "post": "",
+        "linespace": 30
+    },
+    "text17": {
+        "boxType": "timestamp",
+        "fontfamily": "Arial",
+        "fontsize": 20,
+        "fontweight": 400,
+        "leftspace": 50,
+        "topspace": 30,
+        "prev": "",
+        "post": ""
+    },
+    "text18": {
+        "boxType": "textBox",
+        "fontfamily": "Century Gothic",
+        "fontsize": 40,
+        "fontweight": 700,
+        "leftspace": 50,
+        "topspace": 50,
+        "text": "\n\nTHANKS FOR YOUR MONEY BRO ;)",
+        "linespace": 30
+    }
+}

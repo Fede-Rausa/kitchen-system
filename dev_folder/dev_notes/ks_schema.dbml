@@ -93,6 +93,7 @@ Table voucher_types {
     expiration_date date
     description text
     is_active bool
+    printer_template text [not null]
 }
 
 Ref: products.category_id > categories.cat_id

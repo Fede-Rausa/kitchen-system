@@ -1,0 +1,162 @@
+
+
+//fact tables for invoices
+
+Table orders_products {
+  order_product_id int [pk]
+  invoice_id int [not null]
+  prod_id int [not null]
+  qty int [not null]
+}
+
+Table orders_menu_used {
+  order_menu_id int [pk]
+  invoice_id int [not null]
+  menu_id int [not null]
+  qty int [not null]
+}
+
+Table orders_voucher_used {
+  order_voucher_id int [pk]
+  invoice_id int [not null]
+  voucher_id int [not null]
+  qty int [not null]
+}
+
+
+Table invoices {
+  invoice_id int [pk]
+
+  //columns computed automatically by the app
+  base_price float [not null]
+  total_discounts float [not null]
+  final_price float [not null]
+  ts_date date
+  ts_time time
+  order_as_voucher bool
+
+  //columns added manually by the user
+  customer_name text
+  payment_method text
+  table_id text
+  notes text
+
+}
+
+Ref: orders_products.invoice_id > invoices.invoice_id
+Ref: orders_products.prod_id > products.prod_id
+Ref: orders_menu_used.invoice_id > invoices.invoice_id
+Ref: orders_menu_used.menu_id > menu_discounts.menu_id
+Ref: orders_voucher_used.invoice_id > invoices.invoice_id
+Ref: orders_voucher_used.voucher_id > voucher_types.voucher_id
+
+//dimensional tables for invoices
+
+Table products {
+    prod_id int [pk]
+    prod_name text [not null]
+    prod_price float [not null]
+    category_id int [not null]
+    recipe_id int [not null]
+    is_active bool
+}
+
+Table categories {
+    cat_id int [pk]
+    color text
+    is_active bool
+}
+
+
+Table menu_discounts {
+    menu_id int [pk]
+    discount_amount float [not null]
+    base_price float
+    final_price float
+    is_active bool
+}
+
+
+Table menu_rules {
+    rule_id int [pk]
+    menu_id int [not null]
+    prod_id int [not null]
+    qty int
+}
+
+
+Table voucher_types {
+    voucher_id int [pk]
+    voucher_type text //can be category, product, menu, custom
+    price float [not null] //what you pay to buy the voucher
+    value float [not null] //should be lower than price, is used to pay with the voucher
+    expiration_date date
+    description text
+    is_active bool
+}
+
+Ref: products.category_id > categories.cat_id
+Ref: products.recipe_id > recipes.recipe_id
+Ref: menu_rules.menu_id > menu_discounts.menu_id
+Ref: menu_rules.prod_id > products.prod_id
+
+
+
+// dimensional tables for food management
+
+Table ingredients {
+    ing_id int [pk]
+    ing_name text [not null]
+    uom text [not null]
+    unit_price float
+    package_price float
+    package_units float
+    is_active bool
+}
+
+Table recipes {
+    recipe_id int [pk]
+    recipe_name text [not null]
+    prod_id int [not null]
+    prod_qty int
+    is_active bool
+}
+
+Table ingredients_recipes {
+    rule_id int [pk]
+    recipe_id int [not null]
+    ing_id int [not null]
+    ing_qty float [not null]
+    ing_uom text
+}
+
+Ref: recipes.prod_id > products.prod_id
+Ref: ingredients_recipes.recipe_id > recipes.recipe_id
+Ref: ingredients_recipes.ing_id > ingredients.ing_id
+
+
+
+//dimensional tables for cost management
+
+
+Table expenses {
+    expense_id int [pk]
+    expense_date date [not null]
+    expense_amount float
+    owner text
+    description text
+}
+
+Table ingredients_inventory {
+    item_id int [pk]
+    expense_id int [not null]
+    ing_id int [not null]
+    ing_qty float [not null]
+    ing_uom text
+    measurement_record_date date
+    measurement_record_time time
+    is_active bool
+}
+
+Ref: ingredients_inventory.expense_id > expenses.expense_id
+Ref: ingredients_inventory.ing_id > ingredients.ing_id

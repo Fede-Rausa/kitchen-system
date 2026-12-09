@@ -26,6 +26,14 @@ Table orders_voucher_used {
   voucher_value float
 }
 
+Table orders_voucher_sold {
+    voucher_sold_id int [pk]
+    voucher_id int [not null]
+    invoice_id int [not null]
+    qty int
+    unit_price float
+}
+
 
 Table invoices {
   invoice_id int [pk]
@@ -43,6 +51,7 @@ Table invoices {
   payment_method text
   table_id text
   notes text
+  special_discount float
 
 }
 
@@ -52,6 +61,8 @@ Ref: orders_menu_used.invoice_id > invoices.invoice_id
 Ref: orders_menu_used.menu_id > menu_discounts.menu_id
 Ref: orders_voucher_used.invoice_id > invoices.invoice_id
 Ref: orders_voucher_used.voucher_id > voucher_types.voucher_id
+Ref: orders_voucher_sold.invoice_id > invoices.invoice_id
+Ref: orders_voucher_sold.voucher_id > voucher_types.voucher_id
 
 //dimensional tables for invoices
 
@@ -60,7 +71,6 @@ Table products {
     prod_name text [not null]
     prod_price float [not null]
     category_id int [not null]
-    recipe_id int [not null]
     is_active bool [not null]
 }
 
@@ -94,6 +104,9 @@ Table voucher_types {
     voucher_id int [pk]
     voucher_name text [not null]
     voucher_type text //can be category, product, menu, custom
+    menu_id int //is null if type != menu
+    product_id int //is null if type != product
+    category_id int //is null if type != category
     price float [not null] //what you pay to buy the voucher
     value float [not null] //should be lower than price, is used to pay with the voucher
     expiration_date date
@@ -103,7 +116,6 @@ Table voucher_types {
 }
 
 Ref: products.category_id > categories.cat_id
-Ref: products.recipe_id > recipes.recipe_id
 Ref: menu_rules.menu_id > menu_discounts.menu_id
 Ref: menu_rules.prod_id > products.prod_id
 

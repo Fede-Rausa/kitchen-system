@@ -8,3 +8,7 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Local runtime config and user projects
+app_config.json
+projects/

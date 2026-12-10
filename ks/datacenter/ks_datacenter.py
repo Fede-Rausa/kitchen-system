@@ -1,253 +1,310 @@
-import polars as pl
-#import pandas as pd
+"""Polars + CSV data engine implementing the ks_schema.dbml v2 contract."""
+
+from datetime import date, time
 import os
-import csv
+from pathlib import Path
+import re
+import polars as pl
+from ks.datacenter.schema import (
+    CORE_SCHEMA,
+    ENUMS,
+    PROJECTS_TABLE_SCHEMA,
+    TABLE_ORDER,
+    get_empty_dataframe,
+    get_polars_schema,
+)
 
-class datacenter():
-    def __init__(self):
-        '''
-        data_path : base path for all the tables
-
-        tables : dictionary with table names as keys, 
-        and each of them is a dict with two keys, columns (a list of column names)
-        and default (a list of tuples representing the rows of the table 
-        by default, when the table is not found)
-
-
-        main class to manage all the database schema
-        
-        There are two dimensions to manage:
-        - the entity-relation model: which tables, columns and keys have to be stored
-        - the data engine: csv file (polars or pandas), excel files (polars or pandas), 
-        parquet files (polars), sqlite (sqlite), google spreadsheet (gsheets)
+_FORBIDDEN_SQL_RE = re.compile(
+    r"\b(DROP|DELETE|UPDATE|INSERT|ALTER|TRUNCATE|CREATE|REPLACE)\b",
+    re.IGNORECASE,
+)
 
 
-        data engine: 
-        localhost polars saving everything in csv files, something in json file
-
-        entity relation model:
-        - invoices
-        - orders
-        - categories
-        - products
-        - ingredients
-
-        advanced but useful:
-        - session
-        - discount
-        - physical tables
-        - payment methods
-
-        json files:
-        - receipt models (all in one file)
-
-        '''
-
-        self.data_path = "data\\csv"
-        self.table_names = ['products', 'invoices', 'orders', 'categories', 'ingredients', 'recipes']
-        self.table_paths = {name: f"{self.data_path}\\{name}.csv" for name in self.table_names}
+def _coerce_value(value, kind: str, is_money: bool):
+    """Coerce a Python value to the target schema type. In: value (Any), kind (str), is_money (bool). Out: coerced value."""
+    if value is None or value == "":
+        return None
+    if kind == "int":
+        return int(value)
+    if kind == "float":
+        num = float(value)
+        return round(num, 2) if is_money else num
+    if kind == "bool":
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            return value.strip().lower() in {"1", "true", "yes", "y", "on"}
+        return bool(value)
+    if kind == "date":
+        return value if isinstance(value, date) else date.fromisoformat(str(value))
+    if kind == "time":
+        return value if isinstance(value, time) else time.fromisoformat(str(value))
+    return str(value)
 
 
+def _atomic_write_csv(df: pl.DataFrame, path: Path, separator: str) -> None:
+    """Write a DataFrame to CSV atomically via temp file + replace. In: df (pl.DataFrame), path (Path), separator (str). Out: None (writes file)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    df.write_csv(tmp_path, separator=separator)
+    os.replace(tmp_path, path)
+
+
+class Datacenter:
+    """Project-scoped Polars/CSV database with PK/FK validation and atomic writes."""
+
+    def __init__(self, project_dir: Path | str, separator: str = ";"):
+        """Initialize the datacenter for a project folder. In: project_dir (Path|str), separator (str). Out: None (loads CSV tables)."""
+        self.project_dir = Path(project_dir)
+        self.csv_dir = self.project_dir / "csv"
+        self.derived_dir = self.project_dir / "csv_derived"
+        self.separator = separator
+        self.database: dict[str, pl.DataFrame] = {}
+        self.derived_tables: dict[str, pl.DataFrame] = {}
+        self.is_merged = (self.csv_dir / "projects.csv").exists()
         self.setup_db()
+        self.load_all_tables()
 
-        ## create and save all tables in cache database
+    def setup_db(self) -> None:
+        """Ensure csv/ and csv_derived/ directories and empty core CSVs exist. In: none. Out: None (creates missing files)."""
+        self.csv_dir.mkdir(parents=True, exist_ok=True)
+        self.derived_dir.mkdir(parents=True, exist_ok=True)
+        for name in TABLE_ORDER:
+            path = self.csv_dir / f"{name}.csv"
+            if not path.exists():
+                empty_df = get_empty_dataframe(name, include_project_id=self.is_merged)
+                _atomic_write_csv(empty_df, path, self.separator)
+
+    def load_all_tables(self) -> None:
+        """Load all core and derived CSV tables into memory and refresh SQLContext. In: none. Out: None (populates self.database and self.ctx)."""
         self.database = {}
-        for tab in self.table_names:
-            self.database[tab] = pl.read_csv(self.table_paths[tab])
-
-        ## create sql context
-        self.ctx = pl.SQLContext(**self.database, eager=True)
-
-
-    def setup_db(self):
-        ## if the data directory is not found create it
-        if not os.path.exists(self.data_path):
-            print("Data path does not exist")
-            os.makedirs(self.data_path)
-        else:
-            print("Data path exists, checking tables")
-
-        deftables = self.default_tables()
-
-
-        ## if a table is not found create the default version of it
-        for p in self.table_paths.keys():
-            if not os.path.exists(self.table_paths[p]):
-                print(f"Table {p} does not exist, creating default version")
-                newtab = pl.DataFrame(
-                    deftables[p]["default"],
-                    schema=deftables[p]["columns"],
-                    orient="row",
-                )
-
-                newtab.write_csv(self.table_paths[p])
-
-
-    def update_sql_context(self):
-        self.ctx = pl.SQLContext(**self.database, eager=True)
-
-    def save_table_as_csv(self, tabname):
-        self.database[tabname].write_csv(self.table_paths[tabname])
-
-    def refresh_table_from_csv(self, tabname):
-        self.database[tabname] = pl.read_csv(self.table_paths[tabname])
-
-    def append_row(self, tabname, new_row):
-        self.append_row_to_table(tabname, new_row)
-        self.append_row_to_csv(tabname, new_row)
-
-    def append_row_to_csv(self, tabname, new_row):
-        path = self.table_paths[tabname]
-        with open(path, 'a', newline='') as f:
-            writer = csv.writer(f)
-            writer.writerow(new_row)
-
-    def append_row_to_table(self, tabname, new_row):
-        '''
-        tabname: nome di una tabella nello schema (products, invoices ..)
-        new_row: list di k valori, con k numero di colonne della tabella, e di tipo corrispondente
-        '''
-        cols = self.database[tabname].columns
-        if len(cols) != len(new_row):
-            print('errore: diverso numero di elementi tra riga e dataframe')
-        new_row = {cols[i] : new_row[i] for i in range(len(cols))}
-        new_row = pl.DataFrame(new_row)
-        self.database[tabname] = self.database[tabname].vstack(new_row)
-
-
-    def remove_rows_by_filter(self, tabname, colname, colvalue):
-        df = self.database[tabname]
-        df_filtered = df.filter(pl.col(colname) != colvalue)
-        self.database[tabname] = df_filtered
-        self.save_table_as_csv(tabname)
-
-
-    def update_row(self, tabname, colname, colvalue, new_row):
-
-            condition = pl.col(colname) == colvalue
-            cols = self.database[tabname].columns
-
-            self.database[tabname] = self.database[tabname].with_columns(
-                [
-                    pl.when(condition)
-                    .then(pl.lit(value))
-                    .otherwise(pl.col(col))
-                    .alias(col)
-                    for col, value in zip(cols, new_row)
-                ]
+        if self.is_merged:
+            self.database["projects"] = self._read_typed_csv(
+                self.csv_dir / "projects.csv", get_polars_schema("projects")
             )
+        for name in TABLE_ORDER:
+            path = self.csv_dir / f"{name}.csv"
+            schema = get_polars_schema(name, include_project_id=self.is_merged)
+            self.database[name] = self._read_typed_csv(path, schema)
+        self.derived_tables = {}
+        for csv_path in sorted(self.derived_dir.glob("*.csv")):
+            self.derived_tables[csv_path.stem] = pl.read_csv(csv_path, separator=self.separator)
+        self.update_sql_context()
 
+    def _read_typed_csv(self, path: Path, schema: dict[str, pl.DataType]) -> pl.DataFrame:
+        """Read a CSV file enforcing Polars schema dtypes. In: path (Path), schema (dict). Out: pl.DataFrame."""
+        if not path.exists() or path.stat().st_size == 0:
+            return pl.DataFrame(schema=schema)
+        df = pl.read_csv(path, separator=self.separator, schema_overrides=schema)
+        if df.is_empty():
+            return pl.DataFrame(schema=schema)
+        return df.select(list(schema.keys()))
 
-##################### functions for the app pages
+    def update_sql_context(self) -> None:
+        """Rebuild the Polars SQLContext with all core and derived tables. In: none. Out: None (sets self.ctx)."""
+        all_tables = {**self.database, **self.derived_tables}
+        self.ctx = pl.SQLContext(**all_tables, eager=True)
 
-    def get_products_of_categories(self):
+    def save_table_as_csv(self, table_name: str) -> None:
+        """Persist one core table atomically to CSV and refresh SQLContext. In: table_name (str). Out: None (writes CSV)."""
+        path = self.csv_dir / f"{table_name}.csv"
+        _atomic_write_csv(self.database[table_name], path, self.separator)
+        self.update_sql_context()
 
-        cats = self.database['categories']['category'].to_list()
-        catdict = {}
-        for cat in cats:
-            catdict[cat] = self.database["products"].filter(pl.col("category") == cat)['prod_name'].to_list()
+    def next_id(self, table_name: str) -> int:
+        """Return next free integer primary key (max + 1, or 1 if empty). In: table_name (str). Out: int."""
+        spec = PROJECTS_TABLE_SCHEMA if table_name == "projects" else CORE_SCHEMA[table_name]
+        pk = spec["pk"]
+        df = self.database[table_name]
+        if df.is_empty():
+            return 1
+        max_val = df.select(pl.col(pk).max()).item()
+        return 1 if max_val is None else int(max_val) + 1
 
-        return catdict
+    def prepare_and_validate_row(
+        self,
+        table_name: str,
+        row: dict,
+        ignore_pk: int | None = None,
+    ) -> dict:
+        """Apply defaults, coerce types, round money and validate PK/FK/not-null/unique. In: table_name (str), row (dict), ignore_pk (int|None). Out: validated row (dict)."""
+        spec = CORE_SCHEMA[table_name]
+        pk_col = spec["pk"]
+        prepared = {}
+        for col, kind in spec["columns"].items():
+            raw = row.get(col, spec["defaults"].get(col))
+            if col == pk_col and raw is None:
+                raw = self.next_id(table_name)
+            prepared[col] = _coerce_value(raw, kind, is_money=(col in spec["money"]))
+        if self.is_merged:
+            prepared["project_id"] = _coerce_value(row.get("project_id", 1), "int", False)
 
-    def get_colors_of_categories(self):
-        return dict(zip(self.database["categories"]['category'].to_list(), self.database["categories"]['color'].to_list()))
+        for col in spec["not_null"]:
+            if prepared.get(col) is None:
+                raise ValueError(f"{table_name}.{col} cannot be null")
 
-    def get_prices_of_products(self):
-        return dict(zip(self.database["products"]['prod_name'].to_list(), self.database["products"]['price'].to_list()))
+        for enum_col, enum_name in spec.get("enums", {}).items():
+            val = prepared.get(enum_col)
+            allowed = ENUMS.get(enum_name, [])
+            if val is not None and val not in allowed:
+                raise ValueError(f"Invalid value '{val}' for {table_name}.{enum_col}; allowed: {allowed}")
 
-    def get_invoice_ids(self):
-        return self.database["invoices"]['invoice_id'].to_list()
+        df = self.database[table_name]
+        existing = df.filter(pl.col(pk_col) != ignore_pk) if ignore_pk is not None else df
+        if not existing.is_empty():
+            if prepared[pk_col] in existing[pk_col].to_list():
+                raise ValueError(f"Duplicate PK {pk_col}={prepared[pk_col]} in {table_name}")
+            for uniq_cols in spec["unique"]:
+                cond = pl.all_horizontal([pl.col(c) == prepared[c] for c in uniq_cols])
+                if not existing.filter(cond).is_empty():
+                    raise ValueError(f"Duplicate unique key {uniq_cols} in {table_name}")
 
-    def next_invoice_id(self):
-        newid = self.ctx.execute("select max(invoice_id)+1 as newid from invoices").item(0,0)
-        newid = str(newid).rjust(3, '0')
-        return newid
+        for fk_col, (parent_table, parent_pk) in spec["fks"].items():
+            fk_val = prepared.get(fk_col)
+            if fk_val is not None:
+                parent_ids = self.database[parent_table][parent_pk].to_list()
+                if fk_val not in parent_ids:
+                    raise ValueError(f"Invalid FK {table_name}.{fk_col}={fk_val} -> {parent_table}.{parent_pk}")
 
-    def next_session_id(self):
-        newid = self.ctx.execute("select max(session_id)+1 as newid from invoices").item(0,0)
-        newid = str(newid).rjust(3, '0')
-        return newid
-    
-    def get_invoice_by_id(self, invoice_id):
-        print(f"Fetching invoice with ID: {invoice_id}")
-        invoice = self.ctx.execute(f"select * from invoices where invoice_id = {invoice_id}").to_dicts()
-        if len(invoice) == 0:
-            print(f"No invoice found with ID: {invoice_id}")
-            return None, None
-        order = self.ctx.execute(f"select * from orders where invoice_id = {invoice_id}").to_dicts()
-        return invoice, order
+        return prepared
 
+    def insert_row(self, table_name: str, row: dict, persist: bool = True) -> dict:
+        """Validate and append a new row to a core table. In: table_name (str), row (dict), persist (bool). Out: inserted row (dict)."""
+        prepared = self.prepare_and_validate_row(table_name, row)
+        schema = get_polars_schema(table_name, include_project_id=self.is_merged)
+        new_df = pl.DataFrame([prepared], schema=schema)
+        self.database[table_name] = pl.concat([self.database[table_name], new_df], how="vertical")
+        if persist:
+            self.save_table_as_csv(table_name)
+        return prepared
 
-##################### default data
+    def update_row_by_pk(self, table_name: str, pk_value: int, row: dict, persist: bool = True) -> dict:
+        """Validate and replace an existing row by primary key. In: table_name (str), pk_value (int), row (dict), persist (bool). Out: updated row (dict)."""
+        pk_col = CORE_SCHEMA[table_name]["pk"]
+        pk_int = int(pk_value)
+        row_with_pk = {**row, pk_col: pk_int}
+        prepared = self.prepare_and_validate_row(table_name, row_with_pk, ignore_pk=pk_int)
+        schema = get_polars_schema(table_name, include_project_id=self.is_merged)
+        filtered = self.database[table_name].filter(pl.col(pk_col) != pk_int)
+        updated_df = pl.DataFrame([prepared], schema=schema)
+        self.database[table_name] = pl.concat([filtered, updated_df], how="vertical").sort(pk_col)
+        if persist:
+            self.save_table_as_csv(table_name)
+        return prepared
 
-    def default_tables(self):
-        return {
-            'products': {
-                'columns': ['prod_name', 'category', 'price', 'is_enabled', 'description'],
-                'default': [
-                    ('Margherita', 'Pizza', 7.50, True, 'Pizza classica con pomodoro e mozzarella'),
-                    ('Diavola', 'Pizza', 9.00, True, 'Pizza con salame piccante'),
-                    ('Coca Cola 33cl', 'Bibita', 2.50, True, 'Bibita gassata'),
-                    ('Tiramisu', 'Dolce', 5.00, True, 'Dolce al mascarpone e caffè'),
-                    ('Pizza del Mese', 'Pizza', 11.50, False, 'Prodotto temporaneamente non disponibile'),
-                ]
-            },
+    def set_active(self, table_name: str, pk_value: int, is_active: bool) -> None:
+        """Soft-delete or reactivate a record via is_active. In: table_name (str), pk_value (int), is_active (bool). Out: None (updates table and CSV)."""
+        pk_col = CORE_SCHEMA[table_name]["pk"]
+        pk_int = int(pk_value)
+        self.database[table_name] = self.database[table_name].with_columns(
+            pl.when(pl.col(pk_col) == pk_int)
+            .then(pl.lit(bool(is_active)))
+            .otherwise(pl.col("is_active"))
+            .alias("is_active")
+        )
+        self.save_table_as_csv(table_name)
 
-            'categories': {
-                'columns': ['category', 'color'],
-                'default': [
-                    ('Pizza', '#E74C3C'),
-                    ('Bibita', '#3498DB'),
-                    ('Dolce', '#F1C40F'),
-                ]
-            },
+    def is_referenced(self, table_name: str, pk_value: int) -> bool:
+        """Check whether a row is referenced by any foreign key. In: table_name (str), pk_value (int). Out: bool."""
+        pk_int = int(pk_value)
+        for child_name, spec in CORE_SCHEMA.items():
+            for fk_col, (parent_table, _parent_pk) in spec["fks"].items():
+                if parent_table == table_name:
+                    child_df = self.database[child_name]
+                    if not child_df.filter(pl.col(fk_col) == pk_int).is_empty():
+                        return True
+        return False
 
-            'ingredients': {
-                'columns': ['ing_name', 'unit_price', 'unit_measure', 'unit_kcal'],
-                'default': [
-                    ('Impasto', 0.01, 'g', 2.7),
-                    ('Pomodoro', 0.006, 'g', 0.18),
-                    ('Mozzarella', 0.015, 'g', 2.8),
-                    ('Salame Piccante', 0.025, 'g', 4.5),
-                    ('Mascarpone', 0.020, 'g', 4.3),
-                    ('Caffe', 0.050, 'ml', 0.02),
-                ]
-            },
+    def delete_row_by_pk(self, table_name: str, pk_value: int) -> None:
+        """Physically delete a row only if unreferenced by any FK. In: table_name (str), pk_value (int). Out: None (updates table and CSV)."""
+        pk_int = int(pk_value)
+        if self.is_referenced(table_name, pk_int):
+            raise ValueError(f"Cannot delete {table_name}({pk_int}): referenced by child rows. Use set_active(False).")
+        pk_col = CORE_SCHEMA[table_name]["pk"]
+        self.database[table_name] = self.database[table_name].filter(pl.col(pk_col) != pk_int)
+        self.save_table_as_csv(table_name)
 
-            'recipes': {
-                'columns': ['prod_name', 'ing_name', 'qty'],
-                'default': [
-                    ('Margherita', 'Impasto', 250),
-                    ('Margherita', 'Pomodoro', 80),
-                    ('Margherita', 'Mozzarella', 100),
+    def save_invoice_atomic(
+        self,
+        invoice: dict,
+        products_rows: list[dict],
+        menu_rows: list[dict] | None = None,
+        voucher_used_rows: list[dict] | None = None,
+        voucher_sold_rows: list[dict] | None = None,
+        update_invoice_id: int | None = None,
+    ) -> int:
+        """Atomically save an invoice and all its child order tables. In: invoice (dict), child row lists, update_invoice_id (int|None). Out: saved invoice_id (int)."""
+        child_groups = {
+            "orders_products": products_rows or [],
+            "orders_menu_used": menu_rows or [],
+            "orders_voucher_used": voucher_used_rows or [],
+            "orders_voucher_sold": voucher_sold_rows or [],
+        }
+        affected = ["invoices", *child_groups.keys()]
+        backup = {t: self.database[t].clone() for t in affected}
 
-                    ('Diavola', 'Impasto', 250),
-                    ('Diavola', 'Pomodoro', 80),
-                    ('Diavola', 'Mozzarella', 100),
-                    ('Diavola', 'Salame Piccante', 60),
+        try:
+            if update_invoice_id is not None:
+                inv_id = int(update_invoice_id)
+                self.update_row_by_pk("invoices", inv_id, invoice, persist=False)
+                for child_table in child_groups:
+                    self.database[child_table] = self.database[child_table].filter(
+                        pl.col("invoice_id") != inv_id
+                    )
+            else:
+                saved_inv = self.insert_row("invoices", invoice, persist=False)
+                inv_id = int(saved_inv["invoice_id"])
 
-                    ('Tiramisu', 'Mascarpone', 120),
-                    ('Tiramisu', 'Caffe', 30),
-                ]
-            },
+            for child_table, rows in child_groups.items():
+                for row in rows:
+                    self.insert_row(child_table, {**row, "invoice_id": inv_id}, persist=False)
 
-            'orders': {
-                'columns': ['invoice_id', 'prod_name', 'qty'],
-                'default': [
-                    ('001', 'Margherita', 2),
-                    ('001', 'Coca Cola 33cl', 2),
-                    ('002', 'Diavola', 1),
-                    ('002', 'Tiramisu', 1),
-                    ('003', 'Margherita', 1),
-                ]
-            },
+            for t in affected:
+                _atomic_write_csv(self.database[t], self.csv_dir / f"{t}.csv", self.separator)
+            self.update_sql_context()
+            return inv_id
+        except Exception:
+            for t, df in backup.items():
+                self.database[t] = df
+            self.update_sql_context()
+            raise
 
-            'invoices': {
-                'columns': ['session_id', 'invoice_id', 'customer_name', 'base_price', 'tot_discounts', 'final_price', 'date', 'time', 'payment_method', 'delivery_service', 'table_id', 'notes'],
-                'default': [
-                    ('001', '001', 'Mario Rossi', 20.00, 0.00, 20.00, '2026-08-20', '12:15:00.123456', 'Cash', 'Tray', '01', ''),
-                    ('001', '002', 'Giulia Bianchi', 14.00, 2.00, 12.00, '2026-08-20', '13:45:00.654321', 'Credit Card', 'Tray', '04', 'Coupon ESTATE'),
-                    ('001', '003', 'Luca Verdi', 7.50, 0.00, 7.50, '2026-08-21', '19:10:00.987654', 'PayPal', 'Takeaway', '02', ''),
-                ]
-            }
-        }   
+    def delete_last_invoice(self) -> int | None:
+        """Cascade-delete the invoice with the highest invoice_id. In: none. Out: deleted invoice_id (int) or None."""
+        inv_df = self.database["invoices"]
+        if inv_df.is_empty():
+            return None
+        last_id = int(inv_df.select(pl.col("invoice_id").max()).item())
+        child_tables = ["orders_products", "orders_menu_used", "orders_voucher_used", "orders_voucher_sold"]
+        for child_table in child_tables:
+            self.database[child_table] = self.database[child_table].filter(pl.col("invoice_id") != last_id)
+            _atomic_write_csv(self.database[child_table], self.csv_dir / f"{child_table}.csv", self.separator)
+        self.database["invoices"] = inv_df.filter(pl.col("invoice_id") != last_id)
+        _atomic_write_csv(self.database["invoices"], self.csv_dir / "invoices.csv", self.separator)
+        self.update_sql_context()
+        return last_id
+
+    def compute_menu_prices(self, menu_id: int) -> dict[str, float]:
+        """Compute base_price and final_price of a menu on the fly from menu_rules and products. In: menu_id (int). Out: dict with base_price, discount_amount, final_price."""
+        mid = int(menu_id)
+        menu_df = self.database["menu_discounts"].filter(pl.col("menu_id") == mid)
+        if menu_df.is_empty():
+            raise ValueError(f"Menu id {mid} not found.")
+        discount = float(menu_df["discount_amount"].item(0))
+        rules = self.database["menu_rules"].filter(pl.col("menu_id") == mid)
+        if rules.is_empty():
+            return {"base_price": 0.0, "discount_amount": round(discount, 2), "final_price": 0.0}
+        joined = rules.join(self.database["products"].select(["prod_id", "prod_price"]), on="prod_id", how="left")
+        base = float((joined["qty"] * joined["prod_price"]).sum())
+        base = round(base, 2)
+        final = max(0.0, round(base - discount, 2))
+        return {"base_price": base, "discount_amount": round(discount, 2), "final_price": final}
+
+    def execute_select(self, query: str) -> pl.DataFrame:
+        """Execute a read-only SELECT SQL query via Polars SQLContext. In: query (str). Out: pl.DataFrame."""
+        cleaned = query.strip()
+        if not cleaned or not re.match(r"^(SELECT|WITH)\b", cleaned, re.IGNORECASE):
+            raise ValueError("Only SELECT / WITH queries are allowed.")
+        if _FORBIDDEN_SQL_RE.search(cleaned):
+            raise ValueError("Mutating SQL statements are forbidden in read-only mode.")
+        return self.ctx.execute(cleaned)

@@ -1,7 +1,20 @@
 // Kitchen System - Core Database Schema (v2)
 // Storage: CSV files in projects/<project_name>/csv/ managed via Polars (datacenter)
+// Machine-readable schema: docs/schema.json (generated via: python -m ks.datacenter.dbml_to_schema)
 // Monetary values: Float64 rounded to 2 decimals on write.
 // Soft-delete: dimension tables use is_active = false instead of physical deletion.
+
+
+// ==========================================================
+// ENUMS (Single Source of Truth for UI dropdowns & validation)
+// ==========================================================
+
+Enum payment_method {
+  cash          [note: 'IT: Contanti | EN: Cash']
+  card          [note: 'IT: Carta | EN: Card']
+  voucher       [note: 'IT: Voucher | EN: Voucher']
+  complimentary [note: 'IT: Omaggio | EN: Complimentary']
+}
 
 
 // ==========================================================
@@ -53,8 +66,8 @@ Table invoices {
 
   // Columns added manually by the user
   customer_name text
-  payment_method text
-  table_id text
+  payment_method payment_method [not null, default: 'cash', note: 'Predefined enum: cash, card, voucher, complimentary']
+  table_id text [note: 'Optional table identifier: quick presets 01..50 or free text (e.g. Bancone, Asporto)']
   notes text
   special_discount float [not null, default: 0.0]
 }
@@ -91,9 +104,7 @@ Table categories {
 Table menu_discounts {
   menu_id int [pk]
   menu_name text [not null]
-  discount_amount float [not null, note: 'Source of truth for menu discount']
-  base_price float [note: 'Derived/cached from current prices of menu_rules products']
-  final_price float [note: 'Derived/cached: max(0.0, base_price - discount_amount)']
+  discount_amount float [not null, note: 'Sole source of truth; base_price and final_price are computed on the fly from menu_rules + products.prod_price']
   is_active bool [not null, default: true]
 }
 
@@ -138,7 +149,7 @@ Ref: voucher_types.category_id > categories.cat_id
 Table ingredients {
   ing_id int [pk]
   ing_name text [not null]
-  uom text [not null, note: 'Canonical unit of measure for this ingredient (g, Kg, ml, L, pz...)']
+  uom text [not null, note: 'Canonical unit of measure for this ingredient (g, kg, ml, cl, L, pz...)']
   unit_price float [note: 'Derived as package_price / package_units when package fields are set']
   package_price float
   package_units float
@@ -157,7 +168,7 @@ Table ingredients_recipes {
   recipe_id int [not null]
   ing_id int [not null]
   ing_qty float [not null]
-  ing_uom text [note: 'Same as ingredients.uom (or compatible unit with explicit conversion)']
+  ing_uom text [note: 'Unit of measure; converted to ingredients.uom via uom_conversions']
 
   indexes {
     (recipe_id, ing_id) [unique]
@@ -186,7 +197,7 @@ Table ingredients_inventory {
   expense_id int [note: 'Nullable: linked to expenses for purchases; null for stock counts/adjustments']
   ing_id int [not null]
   ing_qty float [not null]
-  ing_uom text [note: 'Same as ingredients.uom (or compatible unit with explicit conversion)']
+  ing_uom text [note: 'Unit of measure; converted to ingredients.uom via uom_conversions']
   measurement_record_date date [not null]
   measurement_record_time time
   is_active bool [not null, default: true]
@@ -194,6 +205,22 @@ Table ingredients_inventory {
 
 Ref: ingredients_inventory.expense_id > expenses.expense_id
 Ref: ingredients_inventory.ing_id > ingredients.ing_id
+
+
+// ==========================================================
+// REFERENCE TABLE FOR UNIT OF MEASURE CONVERSIONS
+// ==========================================================
+
+Table uom_conversions {
+  conv_id int [pk]
+  from_uom text [not null, note: 'Source unit (e.g. g, kg, ml, cl, L)']
+  to_uom text [not null, note: 'Target unit (e.g. kg, g, L, ml, cl)']
+  factor float [not null, note: 'Multiply qty by factor to convert from_uom -> to_uom']
+
+  indexes {
+    (from_uom, to_uom) [unique]
+  }
+}
 
 
 // ==========================================================

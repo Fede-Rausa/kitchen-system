@@ -65,7 +65,14 @@ La finestra principale monta una barra superiore fissa con le seguenti voci:
 All'avvio dell'applicazione si apre il pannello di gestione progetti, con un **selettore lingua (`Italiano` / `English`)** sempre accessibile in alto (applicato subito a tutta la UI e salvato in `app_config.json`) e 5 azioni:
 1. **`Create new project`**: crea la cartella progetto con tutte le tabelle core vuote (solo intestazioni secondo `ks_schema.dbml`) e le configurazioni di default.
 2. **`Open project`**: seleziona e apre un progetto esistente caricandone `datacenter` e `settings.json`.
-3. **`Create demo project`**: crea un progetto precompilato con dati dimostrativi coerenti su tutte le tabelle.
+3. **`Create demo project`**: crea un progetto precompilato con dati dimostrativi coerenti su tutte le 16 tabelle core:
+   - **3 categorie**: `Pizza` (`#E74C3C`), `Bibite` (`#3498DB`), `Dolci` (`#F1C40F`).
+   - **10 prodotti** (9 attivi + 1 disattivo `is_active = false` per testare il filtro cassa): `Margherita` (7.50), `Diavola` (9.00), `Quattro Formaggi` (9.50), `Vegetariana` (8.50), `Pizza del Mese` (11.50, disattivo), `Coca Cola 33cl` (2.50), `Acqua Naturale 50cl` (1.50), `Birra Artigianale 33cl` (4.50), `Tiramisù` (5.00), `Panna Cotta` (4.50).
+   - **2 menu sconto** (con relative `menu_rules`): `Menu Pizza + Bibita` (sconto `1.50` €: 1× Margherita + 1× Coca Cola 33cl) e `Menu Completo` (sconto `3.00` €: 1× Diavola + 1× Birra Artigianale 33cl + 1× Tiramisù).
+   - **1 voucher**: `Buono 5 Euro` (`custom`, `price = 5.00`, `value = 5.00`, scadenza `2027-12-31`, template `default_voucher.json`).
+   - **6 ingredienti** (`Impasto`, `Pomodoro`, `Mozzarella`, `Salame Piccante`, `Mascarpone`, `Caffè`), **3 ricette** (per `Margherita`, `Diavola`, `Tiramisù` + relative `ingredients_recipes`), **2 spese** (`expenses`), **4 movimenti inventario** (`ingredients_inventory`, inclusa 1 rilevazione giacenza con `expense_id = null`).
+   - **20 fatture** (`invoices`, distribuite su 3 giorni con tutti i metodi di pagamento `cash`, `card`, `voucher`, `complimentary`, `orders_products` con `unit_price` congelato, `orders_menu_used`, `orders_voucher_used`, `orders_voucher_sold` e 1 ordine staff/omaggio `order_as_voucher = true`).
+   - **Conversioni UOM precaricate** in `uom_conversions` (`g↔kg`, `ml↔L`, `cl↔ml`, `cl↔L`).
 4. **`Delete project`**: elimina una cartella progetto previa doppia conferma esplicita (`CTkMessagebox`).
 5. **`Merge projects`**: unisce due o più progetti esistenti in un **nuovo** progetto (vedi specifica sotto).
 
@@ -95,7 +102,7 @@ Per unire `N >= 2` progetti senza rompere i tipi `int` delle chiavi né generare
 4. **Rimappatura sequenziale delle PK e traduzione delle FK**:
    - Per ogni progetto sorgente `P_k` e per ciascuna tabella `T`, il motore mantiene una mappa `id_map[P_k][T] = {old_pk: new_pk}` assegnando nuovi ID interi consecutivi a partire da `max_id_corrente(T) + 1` (partendo da `1`).
    - Le tabelle vengono elaborate in **ordine topologico** (prima i padri, poi i figli):
-     1. *Livello 1 (indipendenti)*: `categories`, `menu_discounts`, `ingredients`, `expenses`.
+     1. *Livello 1 (indipendenti)*: `categories`, `menu_discounts`, `ingredients`, `expenses`, `uom_conversions`.
      2. *Livello 2*: `products` (traduce `category_id`), `recipes` (traduce `prod_id`), `invoices` (nuovi `invoice_id`).
      3. *Livello 3*: `menu_rules` (traduce `menu_id`, `prod_id`), `voucher_types` (traduce `menu_id`, `prod_id`, `category_id` se non nulli), `ingredients_recipes` (traduce `recipe_id`, `ing_id`), `ingredients_inventory` (traduce `expense_id`, `ing_id`).
      4. *Livello 4 (fact vendite)*: `orders_products` (traduce `invoice_id`, `prod_id`), `orders_menu_used` (traduce `invoice_id`, `menu_id`), `orders_voucher_used` (traduce `invoice_id`, `voucher_id`), `orders_voucher_sold` (traduce `invoice_id`, `voucher_id`).
@@ -119,17 +126,27 @@ Poiché i CSV non hanno vincoli nativi, `ks/datacenter` garantisce:
 4. **Scrittura atomica**: il salvataggio di una fattura (`invoices` + `orders_products`, `orders_menu_used`, `orders_voucher_used`, `orders_voucher_sold`) avviene in modalità *all-or-nothing* (scrittura su file temporaneo + replace) e aggiorna immediatamente `pl.SQLContext`.
 5. **Arrotondamento monetario**: tutti i valori monetari (`Float64`) vengono arrotondati a 2 decimali in scrittura (`round(val, 2)`).
 
-#### Allineamenti e correzioni puntuali a `ks_schema.dbml`
-Lo schema originale (`ks_schema.dbml`, 14 tabelle) viene mantenuto nella sua struttura, con le seguenti correzioni su incongruenze/errori individuati (già integrate in [`docs/ks_schema.dbml`](./ks_schema.dbml)):
-- **`recipes`**: confermata relazione **1-a-1** (`prod_id int [not null, unique]`, `Ref: recipes.prod_id - products.prod_id`).
+#### Fonte machine-readable unica (`docs/schema.json`)
+- **`docs/ks_schema.dbml`** è la fonte di verità umana; **`docs/schema.json`** è la fonte machine-readable unica usata a runtime da `ks/datacenter` per tipi Polars, chiavi PK/FK, vincoli `not_null`/`unique`, enum (`payment_method`) e ordine topologico.
+- Ogni volta che si modifica `docs/ks_schema.dbml`, `docs/schema.json` va rigenerato e committato con:
+  ```powershell
+  .venv\Scripts\python.exe -m ks.datacenter.dbml_to_schema
+  ```
+  *(oppure `uv run python -m ks.datacenter.dbml_to_schema`)*. Alla creazione di ogni progetto, `docs/schema.json` viene copiato/adattato in `projects/<nome>/json/schema.json`.
+
+#### Struttura delle 16 tabelle core e regole chiave
+Lo schema in [`docs/ks_schema.dbml`](./ks_schema.dbml) definisce **16 tabelle core** (5 fact vendite, 10 dimensionali + 1 tabella di riferimento `uom_conversions`), con le seguenti regole vincolanti:
+- **`recipes`**: relazione **1-a-1** (`prod_id int [not null, unique]`, `Ref: recipes.prod_id - products.prod_id`).
 - **`voucher_types`**:
-  - Corretto il commento su `value`: è il valore di riscatto applicato allo sconto quando si usa il voucher (di norma `value >= price`, non `< price`).
-  - Uniformato il nome colonna `product_id` → `prod_id` per coerenza con tutto il resto dello schema.
-  - Aggiunte le relazioni esplicite `Ref:` verso `menu_discounts.menu_id`, `products.prod_id`, `categories.cat_id` (ciascuna valorizzata solo se `voucher_type` corrisponde).
-- **`menu_discounts`**: definita una sola fonte di verità — `discount_amount` è il dato di input salvato; `base_price` e `final_price` sono calcolati a partire dai prezzi correnti dei prodotti in `menu_rules` per evitare contraddizioni quando cambiano i prezzi.
-- **Unità di misura (`uom`)**: per evitare errori di scala nei calcoli, `ingredients_recipes` e `ingredients_inventory` usano la stessa `uom` definita in `ingredients` (o applicano un fattore di conversione esplicito tra unità compatibili `g↔Kg`, `ml↔L`).
-- **`ingredients_inventory`**: `expense_id` reso **nullable** (invece di `[not null]`) per supportare anche rilevazioni di giacenza/rettifiche di magazzino non legate a una spesa di acquisto.
-- **Vincoli `[not null]` e unicità mancanti**: aggiunti `[not null]` a `orders_products.unit_price`, `orders_menu_used.unit_discount`, `orders_voucher_used.voucher_value`, `orders_voucher_sold.qty`, `orders_voucher_sold.unit_price`, `invoices.ts_date`, `invoices.ts_time`, `categories.cat_name`, `menu_rules.qty`, `expenses.expense_amount`; aggiunto vincolo di unicità `(menu_id, prod_id)` su `menu_rules` e `(recipe_id, ing_id)` su `ingredients_recipes`.
+  - `value` è il valore di riscatto applicato allo sconto quando si usa il voucher (di norma `value >= price`); `price` è il prezzo di acquisto del voucher.
+  - Colonna prodotto uniformata a `prod_id` con `Ref:` esplicite verso `menu_discounts.menu_id`, `products.prod_id`, `categories.cat_id` (valorizzata solo se `voucher_type` corrisponde).
+- **`menu_discounts` (calcolo al volo, nessuna colonna stantia)**: salva solo `menu_id`, `menu_name`, `discount_amount` (unica fonte di verità) e `is_active`. `base_price` (`sum(menu_rules.qty * products.prod_price)`) e `final_price` (`max(0.0, base_price - discount_amount)`) **non sono salvati su CSV** ma calcolati al volo dal datacenter (`compute_menu_prices`) e mostrati in anteprima nella UI.
+- **Conversioni unità di misura (`uom_conversions` + `ks/datacenter/uom.py`)**: i fattori di conversione vivono nella tabella core `uom_conversions (conv_id, from_uom, to_uom, factor)` (prepopolata alla creazione del progetto con `g↔kg`, `ml↔L`, `cl↔ml`, `cl↔L`). L'helper `convert_uom(qty, from_uom, to_uom, conversions_df)` converte qualsiasi quantità in ricette (`ingredients_recipes`) e inventario (`ingredients_inventory`) verso l'unità canonica `ingredients.uom`; la tabella è inoltre interrogabile direttamente in SQL Editor e Power BI.
+- **Metodi di pagamento (`Enum payment_method`) e Tavolo (`table_id`)**:
+  - `invoices.payment_method` è vincolato all'enum predefinito `payment_method` definito in un punto unico (`docs/ks_schema.dbml` → `docs/schema.json`): `cash`, `card`, `voucher`, `complimentary` (mostrati in UI tramite `ks/i18n` come `Contanti`/`Carta`/`Voucher`/`Omaggio` o `Cash`/`Card`/`Voucher`/`Complimentary`).
+  - `invoices.table_id` è un campo opzionale (`text`): in UI è una combobox editabile con preset rapidi (`01`..`50`) o testo libero (es. `"Bancone"`, `"Asporto"`).
+- **`ingredients_inventory`**: `expense_id` è **nullable** per supportare sia carichi da acquisto (legati a `expenses`) sia rilevazioni di giacenza/rettifiche di magazzino senza spesa.
+- **Vincoli `[not null]` e unicità**: `orders_products.unit_price`, `orders_menu_used.unit_discount`, `orders_voucher_used.voucher_value`, `orders_voucher_sold.qty`, `orders_voucher_sold.unit_price`, `invoices.ts_date`, `invoices.ts_time`, `invoices.payment_method`, `categories.cat_name`, `menu_rules.qty`, `expenses.expense_amount`; unicità su `menu_rules(menu_id, prod_id)`, `ingredients_recipes(recipe_id, ing_id)` e `uom_conversions(from_uom, to_uom)`.
 
 ---
 
@@ -170,7 +187,7 @@ Per uno sviluppo incrementale, il modulo è diviso in due sottomoduli:
 
 #### Sottomodulo 4b — Food & Cost Management
 5. **`ingredients`**: `ing_name`, `uom`, `unit_price`, `package_price`, `package_units`, `is_active`. *(Campi extra come `unit_kcal` non inclusi in questa versione.)*
-6. **`recipes`**: **1 ricetta per prodotto** (`recipes.prod_id` univoco, `prod_qty`, `is_active`), collegata a `ingredients_recipes` dove ogni riga specifica `(ing_id, ing_qty)` espressa nella stessa `uom` dell'ingrediente.
+6. **`recipes`**: **1 ricetta per prodotto** (`recipes.prod_id` univoco, `prod_qty`, `is_active`), collegata a `ingredients_recipes` dove ogni riga specifica `(ing_id, ing_qty, ing_uom)` convertita all'unità canonica `ingredients.uom` tramite `uom_conversions`.
 7. **`expenses` & `ingredients_inventory`**: registrazione delle spese (`expense_date`, `expense_amount`, `owner`, `description`) e dei movimenti/rilevazioni inventario ingredienti (`ing_id`, `ing_qty`, `expense_id` opzionale, `measurement_record_date`, `measurement_record_time`, `is_active`).
 
 ---

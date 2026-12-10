@@ -1,0 +1,544 @@
+{
+  "version": "2.0",
+  "source": "docs/ks_schema.dbml",
+  "enums": {
+    "payment_method": [
+      "cash",
+      "card",
+      "voucher",
+      "complimentary"
+    ]
+  },
+  "table_order": [
+    "categories",
+    "expenses",
+    "ingredients",
+    "invoices",
+    "menu_discounts",
+    "uom_conversions",
+    "products",
+    "ingredients_inventory",
+    "orders_menu_used",
+    "menu_rules",
+    "orders_products",
+    "recipes",
+    "voucher_types",
+    "ingredients_recipes",
+    "orders_voucher_sold",
+    "orders_voucher_used"
+  ],
+  "tables": {
+    "orders_products": {
+      "pk": "order_product_id",
+      "columns": {
+        "order_product_id": "int",
+        "invoice_id": "int",
+        "prod_id": "int",
+        "qty": "int",
+        "unit_price": "float"
+      },
+      "not_null": [
+        "order_product_id",
+        "invoice_id",
+        "prod_id",
+        "qty",
+        "unit_price"
+      ],
+      "fks": {
+        "invoice_id": [
+          "invoices",
+          "invoice_id"
+        ],
+        "prod_id": [
+          "products",
+          "prod_id"
+        ]
+      },
+      "unique": [],
+      "enums": {},
+      "money": [
+        "unit_price"
+      ],
+      "defaults": {}
+    },
+    "orders_menu_used": {
+      "pk": "order_menu_id",
+      "columns": {
+        "order_menu_id": "int",
+        "invoice_id": "int",
+        "menu_id": "int",
+        "qty": "int",
+        "unit_discount": "float"
+      },
+      "not_null": [
+        "order_menu_id",
+        "invoice_id",
+        "menu_id",
+        "qty",
+        "unit_discount"
+      ],
+      "fks": {
+        "invoice_id": [
+          "invoices",
+          "invoice_id"
+        ],
+        "menu_id": [
+          "menu_discounts",
+          "menu_id"
+        ]
+      },
+      "unique": [],
+      "enums": {},
+      "money": [
+        "unit_discount"
+      ],
+      "defaults": {}
+    },
+    "orders_voucher_used": {
+      "pk": "order_voucher_id",
+      "columns": {
+        "order_voucher_id": "int",
+        "invoice_id": "int",
+        "voucher_id": "int",
+        "qty": "int",
+        "voucher_value": "float"
+      },
+      "not_null": [
+        "order_voucher_id",
+        "invoice_id",
+        "voucher_id",
+        "qty",
+        "voucher_value"
+      ],
+      "fks": {
+        "invoice_id": [
+          "invoices",
+          "invoice_id"
+        ],
+        "voucher_id": [
+          "voucher_types",
+          "voucher_id"
+        ]
+      },
+      "unique": [],
+      "enums": {},
+      "money": [
+        "voucher_value"
+      ],
+      "defaults": {}
+    },
+    "orders_voucher_sold": {
+      "pk": "voucher_sold_id",
+      "columns": {
+        "voucher_sold_id": "int",
+        "voucher_id": "int",
+        "invoice_id": "int",
+        "qty": "int",
+        "unit_price": "float"
+      },
+      "not_null": [
+        "voucher_sold_id",
+        "voucher_id",
+        "invoice_id",
+        "qty",
+        "unit_price"
+      ],
+      "fks": {
+        "invoice_id": [
+          "invoices",
+          "invoice_id"
+        ],
+        "voucher_id": [
+          "voucher_types",
+          "voucher_id"
+        ]
+      },
+      "unique": [],
+      "enums": {},
+      "money": [
+        "unit_price"
+      ],
+      "defaults": {}
+    },
+    "invoices": {
+      "pk": "invoice_id",
+      "columns": {
+        "invoice_id": "int",
+        "base_price": "float",
+        "total_discounts": "float",
+        "final_price": "float",
+        "ts_date": "date",
+        "ts_time": "time",
+        "order_as_voucher": "bool",
+        "customer_name": "text",
+        "payment_method": "text",
+        "table_id": "text",
+        "notes": "text",
+        "special_discount": "float"
+      },
+      "not_null": [
+        "invoice_id",
+        "base_price",
+        "total_discounts",
+        "final_price",
+        "ts_date",
+        "ts_time",
+        "order_as_voucher",
+        "payment_method",
+        "special_discount"
+      ],
+      "fks": {},
+      "unique": [],
+      "enums": {
+        "payment_method": "payment_method"
+      },
+      "money": [
+        "base_price",
+        "total_discounts",
+        "final_price",
+        "special_discount"
+      ],
+      "defaults": {
+        "order_as_voucher": false,
+        "payment_method": "cash",
+        "special_discount": 0.0
+      }
+    },
+    "products": {
+      "pk": "prod_id",
+      "columns": {
+        "prod_id": "int",
+        "prod_name": "text",
+        "prod_price": "float",
+        "category_id": "int",
+        "is_active": "bool"
+      },
+      "not_null": [
+        "prod_id",
+        "prod_name",
+        "prod_price",
+        "category_id",
+        "is_active"
+      ],
+      "fks": {
+        "category_id": [
+          "categories",
+          "cat_id"
+        ]
+      },
+      "unique": [],
+      "enums": {},
+      "money": [
+        "prod_price"
+      ],
+      "defaults": {
+        "is_active": true
+      }
+    },
+    "categories": {
+      "pk": "cat_id",
+      "columns": {
+        "cat_id": "int",
+        "cat_name": "text",
+        "color": "text",
+        "is_active": "bool"
+      },
+      "not_null": [
+        "cat_id",
+        "cat_name",
+        "is_active"
+      ],
+      "fks": {},
+      "unique": [],
+      "enums": {},
+      "money": [],
+      "defaults": {
+        "is_active": true
+      }
+    },
+    "menu_discounts": {
+      "pk": "menu_id",
+      "columns": {
+        "menu_id": "int",
+        "menu_name": "text",
+        "discount_amount": "float",
+        "is_active": "bool"
+      },
+      "not_null": [
+        "menu_id",
+        "menu_name",
+        "discount_amount",
+        "is_active"
+      ],
+      "fks": {},
+      "unique": [],
+      "enums": {},
+      "money": [
+        "discount_amount"
+      ],
+      "defaults": {
+        "is_active": true
+      }
+    },
+    "menu_rules": {
+      "pk": "rule_id",
+      "columns": {
+        "rule_id": "int",
+        "menu_id": "int",
+        "prod_id": "int",
+        "qty": "int"
+      },
+      "not_null": [
+        "rule_id",
+        "menu_id",
+        "prod_id",
+        "qty"
+      ],
+      "fks": {
+        "menu_id": [
+          "menu_discounts",
+          "menu_id"
+        ],
+        "prod_id": [
+          "products",
+          "prod_id"
+        ]
+      },
+      "unique": [
+        [
+          "menu_id",
+          "prod_id"
+        ]
+      ],
+      "enums": {},
+      "money": [],
+      "defaults": {}
+    },
+    "voucher_types": {
+      "pk": "voucher_id",
+      "columns": {
+        "voucher_id": "int",
+        "voucher_name": "text",
+        "voucher_type": "text",
+        "menu_id": "int",
+        "prod_id": "int",
+        "category_id": "int",
+        "price": "float",
+        "value": "float",
+        "expiration_date": "date",
+        "description": "text",
+        "is_active": "bool",
+        "printer_template": "text"
+      },
+      "not_null": [
+        "voucher_id",
+        "voucher_name",
+        "voucher_type",
+        "price",
+        "value",
+        "is_active",
+        "printer_template"
+      ],
+      "fks": {
+        "menu_id": [
+          "menu_discounts",
+          "menu_id"
+        ],
+        "prod_id": [
+          "products",
+          "prod_id"
+        ],
+        "category_id": [
+          "categories",
+          "cat_id"
+        ]
+      },
+      "unique": [],
+      "enums": {},
+      "money": [
+        "price",
+        "value"
+      ],
+      "defaults": {
+        "is_active": true
+      }
+    },
+    "ingredients": {
+      "pk": "ing_id",
+      "columns": {
+        "ing_id": "int",
+        "ing_name": "text",
+        "uom": "text",
+        "unit_price": "float",
+        "package_price": "float",
+        "package_units": "float",
+        "is_active": "bool"
+      },
+      "not_null": [
+        "ing_id",
+        "ing_name",
+        "uom",
+        "is_active"
+      ],
+      "fks": {},
+      "unique": [],
+      "enums": {},
+      "money": [
+        "package_price"
+      ],
+      "defaults": {
+        "is_active": true
+      }
+    },
+    "recipes": {
+      "pk": "recipe_id",
+      "columns": {
+        "recipe_id": "int",
+        "prod_id": "int",
+        "prod_qty": "int",
+        "is_active": "bool"
+      },
+      "not_null": [
+        "recipe_id",
+        "prod_id",
+        "prod_qty",
+        "is_active"
+      ],
+      "fks": {
+        "prod_id": [
+          "products",
+          "prod_id"
+        ]
+      },
+      "unique": [
+        [
+          "prod_id"
+        ]
+      ],
+      "enums": {},
+      "money": [],
+      "defaults": {
+        "prod_qty": 1,
+        "is_active": true
+      }
+    },
+    "ingredients_recipes": {
+      "pk": "rule_id",
+      "columns": {
+        "rule_id": "int",
+        "recipe_id": "int",
+        "ing_id": "int",
+        "ing_qty": "float",
+        "ing_uom": "text"
+      },
+      "not_null": [
+        "rule_id",
+        "recipe_id",
+        "ing_id",
+        "ing_qty"
+      ],
+      "fks": {
+        "recipe_id": [
+          "recipes",
+          "recipe_id"
+        ],
+        "ing_id": [
+          "ingredients",
+          "ing_id"
+        ]
+      },
+      "unique": [
+        [
+          "recipe_id",
+          "ing_id"
+        ]
+      ],
+      "enums": {},
+      "money": [],
+      "defaults": {}
+    },
+    "expenses": {
+      "pk": "expense_id",
+      "columns": {
+        "expense_id": "int",
+        "expense_date": "date",
+        "expense_amount": "float",
+        "owner": "text",
+        "description": "text"
+      },
+      "not_null": [
+        "expense_id",
+        "expense_date",
+        "expense_amount"
+      ],
+      "fks": {},
+      "unique": [],
+      "enums": {},
+      "money": [
+        "expense_amount"
+      ],
+      "defaults": {}
+    },
+    "ingredients_inventory": {
+      "pk": "item_id",
+      "columns": {
+        "item_id": "int",
+        "expense_id": "int",
+        "ing_id": "int",
+        "ing_qty": "float",
+        "ing_uom": "text",
+        "measurement_record_date": "date",
+        "measurement_record_time": "time",
+        "is_active": "bool"
+      },
+      "not_null": [
+        "item_id",
+        "ing_id",
+        "ing_qty",
+        "measurement_record_date",
+        "is_active"
+      ],
+      "fks": {
+        "expense_id": [
+          "expenses",
+          "expense_id"
+        ],
+        "ing_id": [
+          "ingredients",
+          "ing_id"
+        ]
+      },
+      "unique": [],
+      "enums": {},
+      "money": [],
+      "defaults": {
+        "is_active": true
+      }
+    },
+    "uom_conversions": {
+      "pk": "conv_id",
+      "columns": {
+        "conv_id": "int",
+        "from_uom": "text",
+        "to_uom": "text",
+        "factor": "float"
+      },
+      "not_null": [
+        "conv_id",
+        "from_uom",
+        "to_uom",
+        "factor"
+      ],
+      "fks": {},
+      "unique": [
+        [
+          "from_uom",
+          "to_uom"
+        ]
+      ],
+      "enums": {},
+      "money": [],
+      "defaults": {}
+    }
+  }
+}

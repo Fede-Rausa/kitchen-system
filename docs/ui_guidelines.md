@@ -101,6 +101,9 @@ Layout ottimizzato per velocità e zero errori:
 ```
 
 - **Badge sui tab**: mostrare un contatore sui tab `Menu` e `Voucher` quando sono attivi sconti o voucher (es. `Menu (2)`), così il cassiere non dimentica mai sconti applicati in un altro tab.
+- **Dropdown Pagamento e Tavolo (allineati a `ks_schema.dbml`)**:
+  - **Pagamento**: dropdown `readonly` popolato dall'enum unico `payment_method` in `docs/schema.json` (`cash`, `card`, `voucher`, `complimentary`), mostrato nella lingua attiva (`Contanti`, `Carta`, `Voucher`, `Omaggio` / `Cash`, `Card`, `Voucher`, `Complimentary`).
+  - **Tavolo**: combobox **editabile** (opzionale) con preset rapidi (`01`..`50`) ma aperta anche a testo libero (es. `"Bancone"`, `"Asporto"`).
 - **Evidenziazione visiva**: quando `Ordine staff / Omaggio` è attivo, evidenziare chiaramente `TOTALE: 0,00 € (OMAGGIO)` così non ci sono dubbi.
 
 ### 4.3 Dimension Settings (Modulo 4)

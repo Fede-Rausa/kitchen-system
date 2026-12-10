@@ -284,6 +284,41 @@ class Datacenter:
         self.update_sql_context()
         return last_id
 
+    def get_table_dicts(self, table_name: str, active_only: bool = False) -> list[dict]:
+        """Return rows of a core table as a list of dicts. In: table_name (str), active_only (bool). Out: list[dict]."""
+        df = self.database[table_name]
+        if active_only and "is_active" in df.columns:
+            df = df.filter(pl.col("is_active") == True)  # noqa: E712
+        return df.to_dicts()
+
+    def replace_child_rows(self, child_table: str, fk_col: str, fk_value: int, rows: list[dict]) -> None:
+        """Atomically replace all child rows for a given parent FK. In: child_table (str), fk_col (str), fk_value (int), rows (list[dict]). Out: None (writes CSV)."""
+        parent_id = int(fk_value)
+        backup = self.database[child_table].clone()
+        try:
+            self.database[child_table] = self.database[child_table].filter(pl.col(fk_col) != parent_id)
+            for row in rows:
+                self.insert_row(child_table, {**row, fk_col: parent_id}, persist=False)
+            self.save_table_as_csv(child_table)
+        except Exception:
+            self.database[child_table] = backup
+            self.update_sql_context()
+            raise
+
+    def get_invoice_bundle(self, invoice_id: int) -> dict | None:
+        """Fetch an invoice and all its 4 child order tables by id. In: invoice_id (int). Out: dict or None."""
+        inv_id = int(invoice_id)
+        inv_rows = self.database["invoices"].filter(pl.col("invoice_id") == inv_id).to_dicts()
+        if not inv_rows:
+            return None
+        return {
+            "invoice": inv_rows[0],
+            "orders_products": self.database["orders_products"].filter(pl.col("invoice_id") == inv_id).to_dicts(),
+            "orders_menu_used": self.database["orders_menu_used"].filter(pl.col("invoice_id") == inv_id).to_dicts(),
+            "orders_voucher_used": self.database["orders_voucher_used"].filter(pl.col("invoice_id") == inv_id).to_dicts(),
+            "orders_voucher_sold": self.database["orders_voucher_sold"].filter(pl.col("invoice_id") == inv_id).to_dicts(),
+        }
+
     def compute_menu_prices(self, menu_id: int) -> dict[str, float]:
         """Compute base_price and final_price of a menu on the fly from menu_rules and products. In: menu_id (int). Out: dict with base_price, discount_amount, final_price."""
         mid = int(menu_id)

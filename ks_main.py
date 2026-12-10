@@ -6,6 +6,8 @@ from ks.datacenter.app_config import load_app_config, save_app_config
 from ks.datacenter.ks_datacenter import Datacenter
 from ks.datacenter.ks_general_settings import ProjectSettings
 from ks.i18n.translator import load_language, t
+from ks.ui.ks_cassa import CassaScreen
+from ks.ui.ks_dimensions import DimensionsScreen
 from ks.ui.ks_navbar import navbar
 from ks.ui.ks_placeholder import PlaceholderScreen
 from ks.ui.ks_projects import ProjectSessionScreen
@@ -89,8 +91,8 @@ class App(ctk.CTk):
 
         table_count = len(self.dc.database) if self.dc else 0
         self.screens = {
-            "cassa": PlaceholderScreen(self.container, t("nav.cassa"), "Fase 2 (M5)", proj_name, table_count),
-            "dimensions": PlaceholderScreen(self.container, t("nav.dimensions"), "Fase 2 (M4)", proj_name, table_count),
+            "cassa": CassaScreen(self.container, self),
+            "dimensions": DimensionsScreen(self.container, self),
             "settings": GeneralSettingsScreen(self.container, self),
             "printer": PlaceholderScreen(self.container, t("nav.printer"), "Fase 3 (M6)", proj_name, table_count),
             "notebook": PlaceholderScreen(self.container, t("nav.notebook"), "Fase 3 (M7)", proj_name, table_count),
@@ -110,6 +112,12 @@ class App(ctk.CTk):
         """Raise the requested screen to the front. In: key (str). Out: None."""
         if key in self.screens:
             self.screens[key].tkraise()
+
+    def on_dimensions_updated(self) -> None:
+        """Refresh the Cassa screen immediately when any dimension table changes. In: none. Out: None."""
+        cassa = self.screens.get("cassa")
+        if cassa is not None and hasattr(cassa, "reload_catalog"):
+            cassa.reload_catalog()
 
     def set_language(self, lang: str, stay_on: str | None = None) -> None:
         """Persist a new UI language and rebuild the active screen. In: lang (str), stay_on (str|None). Out: None."""

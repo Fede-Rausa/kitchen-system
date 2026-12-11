@@ -12,6 +12,8 @@
 | **Fase 3 — Output & Utility** | `M6` (`6a`–`6b`), `M7`, `M8` (`8a`–`8b`) | Stampa scontrini/voucher + editor template, Notebook, Export Excel e Power BI |
 | **Fase 4 — Statistical Package** | `M9`, `M10`, `M11` (`11a`–`11c`) | SQL Editor + pipeline tabelle derivate, Plot Editor, ML Editor opzionale |
 
+> **Gate QA permanente**: ogni incremento completato su `feat/modular-v2` richiede test automatici verdi e verifica GUI reale su finestra Windows CustomTkinter (`VERIFICATO`) prima del commit, secondo `.agents/rules/kitchen-qa.md` e `.agents/agents/gui-tester.md`.
+
 ---
 
 ## FASE 1 — Fondamenta & Configurazione

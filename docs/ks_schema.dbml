@@ -3,6 +3,7 @@
 // Machine-readable schema: docs/schema.json (generated via: python -m ks.datacenter.dbml_to_schema)
 // Monetary values: Float64 rounded to 2 decimals on write.
 // Soft-delete: dimension tables use is_active = false instead of physical deletion.
+// QA process: schema/data changes follow the permanent QA gate in .agents/rules/kitchen-qa.md (test DBs must be isolated in throwaway folders).
 
 
 // ==========================================================

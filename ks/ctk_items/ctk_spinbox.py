@@ -3,7 +3,8 @@ import customtkinter as ctk
 
 class CTkSpinbox(ctk.CTkFrame):
     def __init__(self, master, text='CTkSpinbox', value=0, min_value=0, 
-                 max_value=100, step_value=1, sep=': ', callback_fun=None, ndigits = None):
+                 max_value=100, step_value=1, sep=': ', callback_fun=None, ndigits = None,
+                 entry_width=54):
         super().__init__(master)
 
         if callback_fun is None:
@@ -21,22 +22,28 @@ class CTkSpinbox(ctk.CTkFrame):
             self.ndigits = count_digits(self.step)
         else:
             self.ndigits = ndigits
-        self.grid_columnconfigure((0, 2), weight=0)  # buttons don't expand
-        self.grid_columnconfigure(1, weight=1)  # entry expands
+        self.grid_columnconfigure((0, 2, 3), weight=0)  # buttons and entry don't expand
+        self.grid_columnconfigure(1, weight=1)  # label expands and wraps
 
         self.plusq = ctk.CTkButton(master=self, text='+', width=30, height=30,
                               command=lambda x=self.step : self.add(x))
-        self.label = ctk.CTkLabel(master=self, text = self.text + self.sep)
-        self.entry = ctk.CTkEntry(master=self, width=90)
+        self.label = ctk.CTkLabel(master=self, text=self.text + self.sep, anchor="w", justify="left")
+        self.entry = ctk.CTkEntry(master=self, width=entry_width, justify="center")
         self.minusq = ctk.CTkButton(master=self, text='-', width=30, height=30,
                                command=lambda x=-1*self.step : self.add(x))
 
         self.set_entry()
 
-        self.plusq.grid(row=0, column=0, padx=(10, 0), pady=0)
-        self.label.grid(row=0, column=1, padx=(2,0), pady=5)
-        self.entry.grid(row=0, column=2, padx=(0,2), pady=5)
-        self.minusq.grid(row=0, column=3, padx=(0,10), pady=0)
+        self.plusq.grid(row=0, column=0, padx=(6, 2), pady=4)
+        self.label.grid(row=0, column=1, padx=(6, 6), pady=4, sticky="ew")
+        self.entry.grid(row=0, column=2, padx=(0, 4), pady=4)
+        self.minusq.grid(row=0, column=3, padx=(0, 6), pady=4)
+        self.label.bind("<Configure>", self._on_label_resize)
+
+    def _on_label_resize(self, event) -> None:
+        """Adjust wraplength dynamically so long labels wrap instead of clipping. In: event (Configure). Out: None."""
+        if event.width > 20:
+            self.label.configure(wraplength=event.width - 4)
 
     def add(self, x):
         self.count = float(self.entry.get())

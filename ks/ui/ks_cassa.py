@@ -62,32 +62,46 @@ class CassaScreen(ctk.CTkFrame):
         self.reload_catalog()
 
     def build_main_canvas(self) -> None:
-        """Build left panel with tab switcher (Products, Menus, Vouchers) and 3 stacked frames. In: none. Out: None."""
+        """Build left panel with tab switcher (Products, Menus, Vouchers) and 3 switchable frames. In: none. Out: None."""
         left = ctk.CTkFrame(self, corner_radius=8)
         left.grid(row=0, column=0, sticky="nsew", padx=(12, 6), pady=(10, 6))
         left.grid_columnconfigure(0, weight=1)
         left.grid_rowconfigure(1, weight=1)
 
+        tab_bar = ctk.CTkFrame(left, fg_color="transparent")
+        tab_bar.grid(row=0, column=0, sticky="ew", padx=10, pady=(10, 6))
+        tab_bar.grid_columnconfigure(0, weight=1)
+
         self.tab_switcher = ctk.CTkSegmentedButton(
-            left,
+            tab_bar,
             values=[t("pos.tab.products"), t("pos.tab.menus"), t("pos.tab.vouchers")],
             command=self.on_tab_switch,
             height=34,
         )
         self.tab_switcher.set(t("pos.tab.products"))
-        self.tab_switcher.grid(row=0, column=0, sticky="ew", padx=10, pady=(10, 6))
+        self.tab_switcher.grid(row=0, column=0, sticky="ew")
+
+        self.tab_badge_var = ctk.StringVar(value="")
+        ctk.CTkLabel(
+            tab_bar,
+            textvariable=self.tab_badge_var,
+            font=("Segoe UI", 11, "bold"),
+            text_color=("#1B5E20", "#66BB6A"),
+        ).grid(row=0, column=1, padx=(8, 0))
 
         self.canvas_stack = ctk.CTkFrame(left, fg_color="transparent")
         self.canvas_stack.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 8))
         self.canvas_stack.grid_columnconfigure(0, weight=1)
         self.canvas_stack.grid_rowconfigure(0, weight=1)
 
-        self.products_scroll = ctk.CTkScrollableFrame(self.canvas_stack, corner_radius=6)
+        self.products_frame = ctk.CTkFrame(self.canvas_stack, fg_color="transparent")
+        self.products_frame.grid_columnconfigure(0, weight=1)
+        self.products_frame.grid_rowconfigure(0, weight=1)
+        self.products_scroll = ctk.CTkScrollableFrame(self.products_frame, corner_radius=6)
+        self.products_scroll.grid(row=0, column=0, sticky="nsew")
+
         self.menus_frame = ctk.CTkFrame(self.canvas_stack, fg_color="transparent")
         self.vouchers_frame = ctk.CTkFrame(self.canvas_stack, fg_color="transparent")
-
-        for f in (self.products_scroll, self.menus_frame, self.vouchers_frame):
-            f.grid(row=0, column=0, sticky="nsew")
 
         # Menus panel structure
         self.menus_frame.grid_columnconfigure(0, weight=1)
@@ -121,17 +135,32 @@ class CassaScreen(ctk.CTkFrame):
         self.v_sold_scroll.grid(row=1, column=1, sticky="nsew", padx=(4, 0))
         self.v_sold_scroll.grid_columnconfigure(0, weight=1)
 
-        self.products_scroll.tkraise()
+        self._show_canvas_panel("products")
+
+    def _show_canvas_panel(self, key: str) -> None:
+        """Display exactly one main canvas panel using grid/grid_remove. In: key (str). Out: None."""
+        self._active_tab_key = key
+        panels = {
+            "products": self.products_frame,
+            "menus": self.menus_frame,
+            "vouchers": self.vouchers_frame,
+        }
+        for name, frame in panels.items():
+            if name == key:
+                frame.grid(row=0, column=0, sticky="nsew")
+            else:
+                frame.grid_remove()
 
     def build_metadata_panel(self) -> None:
-        """Build right panel with live order summary, form inputs, Confirm and Clear buttons. In: none. Out: None."""
-        right = ctk.CTkScrollableFrame(self, corner_radius=8)
+        """Build right panel with pinned summary, scrollable form inputs, and pinned Confirm/Clear buttons. In: none. Out: None."""
+        right = ctk.CTkFrame(self, corner_radius=8)
         right.grid(row=0, column=1, sticky="nsew", padx=(6, 12), pady=(10, 6))
-        right.grid_columnconfigure(1, weight=1)
+        right.grid_columnconfigure(0, weight=1)
+        right.grid_rowconfigure(1, weight=1)
 
-        # Summary card
+        # Pinned summary card (always visible)
         summary = ctk.CTkFrame(right, corner_radius=8, fg_color=("gray88", "gray18"))
-        summary.grid(row=0, column=0, columnspan=2, sticky="ew", padx=6, pady=(6, 10))
+        summary.grid(row=0, column=0, sticky="ew", padx=8, pady=(8, 6))
         summary.grid_columnconfigure(1, weight=1)
 
         self.summary_title_var = ctk.StringVar(value="")
@@ -159,30 +188,34 @@ class CassaScreen(ctk.CTkFrame):
         self.total_label = ctk.CTkLabel(summary, textvariable=self.total_var, font=("Segoe UI", 19, "bold"), text_color=("#1B5E20", "#66BB6A"))
         self.total_label.grid(row=5, column=1, sticky="e", padx=10, pady=(2, 8))
 
-        # Manual inputs
-        r = 1
-        ctk.CTkLabel(right, text=t("pos.customer")).grid(row=r, column=0, sticky="w", padx=6, pady=4)
-        self.customer_entry = ctk.CTkEntry(right, placeholder_text=t("pos.customer_placeholder"))
+        # Scrollable middle form
+        form = ctk.CTkScrollableFrame(right, fg_color="transparent")
+        form.grid(row=1, column=0, sticky="nsew", padx=4, pady=2)
+        form.grid_columnconfigure(1, weight=1)
+
+        r = 0
+        ctk.CTkLabel(form, text=t("pos.customer")).grid(row=r, column=0, sticky="w", padx=6, pady=4)
+        self.customer_entry = ctk.CTkEntry(form, placeholder_text=t("pos.customer_placeholder"))
         self.customer_entry.grid(row=r, column=1, sticky="ew", padx=6, pady=4)
 
         r += 1
-        ctk.CTkLabel(right, text=t("pos.table")).grid(row=r, column=0, sticky="w", padx=6, pady=4)
-        self.table_combo = ctk.CTkComboBox(right, values=TABLE_PRESETS)
+        ctk.CTkLabel(form, text=t("pos.table")).grid(row=r, column=0, sticky="w", padx=6, pady=4)
+        self.table_combo = ctk.CTkComboBox(form, values=TABLE_PRESETS)
         self.table_combo.set("")
         self.table_combo.grid(row=r, column=1, sticky="ew", padx=6, pady=4)
 
         r += 1
-        ctk.CTkLabel(right, text=t("pos.payment")).grid(row=r, column=0, sticky="w", padx=6, pady=4)
+        ctk.CTkLabel(form, text=t("pos.payment")).grid(row=r, column=0, sticky="w", padx=6, pady=4)
         self._pay_label_to_key = {t(f"payment.{m}"): m for m in PAYMENT_METHODS}
         self._pay_key_to_label = {v: k for k, v in self._pay_label_to_key.items()}
         pay_labels = list(self._pay_label_to_key.keys())
-        self.payment_combo = ctk.CTkComboBox(right, values=pay_labels, state="readonly")
+        self.payment_combo = ctk.CTkComboBox(form, values=pay_labels, state="readonly")
         self.payment_combo.set(pay_labels[0])
         self.payment_combo.grid(row=r, column=1, sticky="ew", padx=6, pady=4)
 
         r += 1
-        ctk.CTkLabel(right, text=t("pos.special_discount")).grid(row=r, column=0, sticky="w", padx=6, pady=4)
-        self.special_disc_entry = ctk.CTkEntry(right)
+        ctk.CTkLabel(form, text=t("pos.special_discount")).grid(row=r, column=0, sticky="w", padx=6, pady=4)
+        self.special_disc_entry = ctk.CTkEntry(form)
         self.special_disc_entry.insert(0, "0.00")
         self.special_disc_entry.bind("<KeyRelease>", lambda _e: self.update_totals_ui())
         self.special_disc_entry.grid(row=r, column=1, sticky="ew", padx=6, pady=4)
@@ -190,29 +223,32 @@ class CassaScreen(ctk.CTkFrame):
         r += 1
         self.as_voucher_var = ctk.BooleanVar(value=False)
         ctk.CTkCheckBox(
-            right,
+            form,
             text=t("pos.order_as_voucher"),
             variable=self.as_voucher_var,
             command=self.update_totals_ui,
         ).grid(row=r, column=0, columnspan=2, sticky="w", padx=6, pady=6)
 
         r += 1
-        ctk.CTkLabel(right, text=t("pos.date")).grid(row=r, column=0, sticky="w", padx=6, pady=4)
-        self.date_picker = CTkDatePicker(right)
+        ctk.CTkLabel(form, text=t("pos.date")).grid(row=r, column=0, sticky="w", padx=6, pady=4)
+        self.date_picker = CTkDatePicker(form)
         self.date_picker.set_date_format("%Y-%m-%d")
         self.date_picker.date_entry.insert(0, date.today().isoformat())
         self.date_picker.grid(row=r, column=1, sticky="ew", padx=6, pady=4)
 
         r += 1
-        ctk.CTkLabel(right, text=t("pos.notes")).grid(row=r, column=0, columnspan=2, sticky="w", padx=6, pady=(6, 2))
+        ctk.CTkLabel(form, text=t("pos.notes")).grid(row=r, column=0, columnspan=2, sticky="w", padx=6, pady=(6, 2))
         r += 1
-        self.notes_box = ctk.CTkTextbox(right, height=80)
-        self.notes_box.grid(row=r, column=0, columnspan=2, sticky="ew", padx=6, pady=(0, 10))
+        self.notes_box = ctk.CTkTextbox(form, height=70)
+        self.notes_box.grid(row=r, column=0, columnspan=2, sticky="ew", padx=6, pady=(0, 6))
 
-        # Action buttons (Confirm clearly separated from Clear)
-        r += 1
+        # Pinned action buttons (always visible at bottom without scrolling)
+        actions = ctk.CTkFrame(right, fg_color="transparent")
+        actions.grid(row=2, column=0, sticky="ew", padx=8, pady=(4, 8))
+        actions.grid_columnconfigure(0, weight=1)
+
         self.confirm_btn = ctk.CTkButton(
-            right,
+            actions,
             text=t("pos.confirm"),
             height=42,
             font=("Segoe UI", 14, "bold"),
@@ -220,18 +256,17 @@ class CassaScreen(ctk.CTkFrame):
             hover_color=PRIMARY_GREEN_HOVER,
             command=self.on_confirm_click,
         )
-        self.confirm_btn.grid(row=r, column=0, columnspan=2, sticky="ew", padx=6, pady=(4, 8))
+        self.confirm_btn.grid(row=0, column=0, sticky="ew", pady=(0, 6))
 
-        r += 1
         ctk.CTkButton(
-            right,
+            actions,
             text=t("pos.clear"),
             height=34,
             fg_color=("gray75", "gray30"),
             hover_color=("gray65", "gray40"),
             text_color=("black", "white"),
             command=self.on_clear_click,
-        ).grid(row=r, column=0, columnspan=2, sticky="ew", padx=6, pady=(0, 8))
+        ).grid(row=1, column=0, sticky="ew")
 
     def build_record_bar(self) -> None:
         """Build bottom record-type bar (New / Edit invoice + Delete last invoice). In: none. Out: None."""
@@ -374,7 +409,7 @@ class CassaScreen(ctk.CTkFrame):
                     min_value=0,
                     max_value=200,
                     step_value=1,
-                    sep=" : ",
+                    sep="",
                     callback_fun=self.on_product_qty_changed,
                 )
                 sb.grid(row=r_idx, column=0, sticky="ew", padx=4, pady=2)
@@ -512,24 +547,21 @@ class CassaScreen(ctk.CTkFrame):
 
     def on_tab_switch(self, label: str) -> None:
         """Switch visible main canvas panel according to segmented button selection. In: label (str). Out: None."""
-        if label.startswith(t("pos.tab.menus")):
-            self._active_tab_key = "menus"
-            self.menus_frame.tkraise()
-        elif label.startswith(t("pos.tab.vouchers")):
-            self._active_tab_key = "vouchers"
-            self.vouchers_frame.tkraise()
+        if label == t("pos.tab.menus"):
+            self._show_canvas_panel("menus")
+        elif label == t("pos.tab.vouchers"):
+            self._show_canvas_panel("vouchers")
         else:
-            self._active_tab_key = "products"
-            self.products_scroll.tkraise()
+            self._show_canvas_panel("products")
 
     def _update_tab_badges(self, menu_count: int, voucher_count: int) -> None:
-        """Update segmented button labels with live active counts for Menus and Vouchers. In: menu_count (int), voucher_count (int). Out: None."""
-        p_lbl = t("pos.tab.products")
-        m_lbl = f"{t('pos.tab.menus')} ({menu_count})" if menu_count > 0 else t("pos.tab.menus")
-        v_lbl = f"{t('pos.tab.vouchers')} ({voucher_count})" if voucher_count > 0 else t("pos.tab.vouchers")
-        self.tab_switcher.configure(values=[p_lbl, m_lbl, v_lbl])
-        mapping = {"products": p_lbl, "menus": m_lbl, "vouchers": v_lbl}
-        self.tab_switcher.set(mapping[self._active_tab_key])
+        """Display active Menu and Voucher counts next to the tab switcher without resetting selection. In: menu_count (int), voucher_count (int). Out: None."""
+        parts = []
+        if menu_count > 0:
+            parts.append(f"{t('pos.tab.menus')} ({menu_count})")
+        if voucher_count > 0:
+            parts.append(f"{t('pos.tab.vouchers')} ({voucher_count})")
+        self.tab_badge_var.set(" · ".join(parts))
 
     def _parse_special_discount(self) -> float:
         """Safely read special_discount entry (returns 0.0 on invalid intermediate text). In: none. Out: float."""
@@ -571,7 +603,8 @@ class CassaScreen(ctk.CTkFrame):
 
         self._update_tab_badges(sum(menu_qtys.values()), sum(v_used.values()) + sum(v_sold.values()))
         has_items = totals["n_products"] > 0 or sum(v_sold.values()) > 0
-        self.confirm_btn.configure(state="normal" if has_items else "disabled")
+        can_confirm = has_items and (self.mode != "update" or self.editing_invoice_id is not None)
+        self.confirm_btn.configure(state="normal" if can_confirm else "disabled")
 
     def _update_summary_title(self) -> None:
         """Update the order number header in the summary card. In: none. Out: None."""
@@ -579,17 +612,19 @@ class CassaScreen(ctk.CTkFrame):
         self.summary_title_var.set(t("pos.summary_title", id=str(inv_id).zfill(3)))
 
     def _refresh_invoice_dropdown(self) -> None:
-        """Populate the searchable invoice selector with existing invoice IDs. In: none. Out: None."""
+        """Populate the searchable invoice selector with existing invoice IDs and clear stale selection. In: none. Out: None."""
         ids = [str(int(r["invoice_id"])).zfill(3) for r in self.dc.get_table_dicts("invoices")]
         self.invoice_search.configure_values(list(reversed(ids)))
+        if self.invoice_search.get().strip() not in ids:
+            self.invoice_search.set("")
 
     def on_mode_change(self, selected_label: str) -> None:
         """Switch between New Order and Edit Order modes. In: selected_label (str). Out: None."""
         self.mode = self._mode_label_to_key.get(selected_label, "new")
         if self.mode == "update":
-            self._refresh_invoice_dropdown()
-            self.update_controls.grid()
+            self.on_clear_click()
             self.confirm_btn.configure(text=t("pos.update_confirm"))
+            self.update_controls.grid()
         else:
             self.update_controls.grid_remove()
             self.confirm_btn.configure(text=t("pos.confirm"))
@@ -661,6 +696,8 @@ class CassaScreen(ctk.CTkFrame):
 
     def on_confirm_click(self) -> None:
         """Validate and atomically save the current order (new or update), then clear. In: none. Out: None."""
+        if self.mode == "update" and self.editing_invoice_id is None:
+            return
         prod_qtys = self._get_product_qtys()
         menu_qtys = self._get_menu_qtys()
         v_used = self._get_voucher_used_qtys()
@@ -743,6 +780,7 @@ class CassaScreen(ctk.CTkFrame):
         """Reset all POS inputs and reload current list prices without touching stored data. In: none. Out: None."""
         self.editing_invoice_id = None
         self.extra_product_ids = set()
+        self.invoice_search.set("")
         self.autofill_var.set(True)
         self.customer_entry.delete(0, "end")
         self.table_combo.set("")
@@ -777,4 +815,5 @@ class CassaScreen(ctk.CTkFrame):
         deleted_id = self.dc.delete_last_invoice()
         self.on_clear_click()
         if deleted_id is not None:
+            self.invoice_search.set("")
             self.status_var.set(t("pos.status.deleted", id=str(deleted_id).zfill(3)))

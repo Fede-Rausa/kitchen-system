@@ -131,3 +131,4 @@ Prima di considerare finito un modulo UI, verificare:
 - [ ] Ogni salvataggio/azione dà un feedback chiaro nella barra di stato.
 - [ ] Lo stato vuoto (nessun dato) mostra un messaggio chiaro che guida l'utente.
 - [ ] Le regole tecniche in `ctk-ui/SKILL.md` (`grid`, `build_*`, accesso solo via `datacenter`) sono rispettate.
+- [ ] La schermata ha superato la verifica GUI reale Windows secondo il processo QA permanente (`.agents/rules/kitchen-qa.md` e `.agents/agents/gui-tester.md`).

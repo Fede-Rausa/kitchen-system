@@ -41,6 +41,8 @@ class CTkSearchableComboBox(ctk.CTkFrame):
         self._dropdown = None          # CTkToplevel, only exists while open
         self._scroll_frame = None
         self._item_widgets = []
+        self._suppress_trace = False
+        self._suppress_focus_open = False
 
         # --- layout: entry + small arrow button, side by side ---
         self.grid_columnconfigure(0, weight=1)
@@ -72,8 +74,12 @@ class CTkSearchableComboBox(ctk.CTkFrame):
         self.entry.bind("<Escape>", lambda e: self._close_dropdown())
         self.entry.bind("<Return>", self._on_return)
 
-        # close dropdown on any click outside it (bound on the top window)
-        self.winfo_toplevel().bind("<Button-1>", self._on_click_outside, add="+")
+        # close dropdown on click outside, window focus loss, minimize, or move
+        top = self.winfo_toplevel()
+        top.bind("<Button-1>", self._on_click_outside, add="+")
+        top.bind("<FocusOut>", self._on_toplevel_focus_out, add="+")
+        top.bind("<Unmap>", lambda e: self._close_dropdown(), add="+")
+        top.bind("<Configure>", lambda e: self._close_dropdown(), add="+")
         self.bind("<Destroy>", lambda e: self._close_dropdown())
 
     # ------------------------------------------------------------------ #
@@ -83,7 +89,12 @@ class CTkSearchableComboBox(ctk.CTkFrame):
         return self.entry_var.get()
 
     def set(self, value):
-        self.entry_var.set(value)
+        self._suppress_trace = True
+        try:
+            self.entry_var.set(value)
+            self._refresh_filter()
+        finally:
+            self._suppress_trace = False
 
     def configure_values(self, values):
         """Replace the full list of selectable values."""
@@ -95,7 +106,7 @@ class CTkSearchableComboBox(ctk.CTkFrame):
     # ------------------------------------------------------------------ #
     def _on_text_changed(self, *args):
         self._refresh_filter()
-        if self._dropdown is None:
+        if not self._suppress_trace and self._dropdown is None and self.winfo_ismapped():
             self._open_dropdown()
 
     def _refresh_filter(self):
@@ -118,17 +129,31 @@ class CTkSearchableComboBox(ctk.CTkFrame):
     # ------------------------------------------------------------------ #
     def _toggle_dropdown(self):
         if self._dropdown is None:
+            self.filtered_values = list(self.values)
             self._open_dropdown()
+            self._suppress_focus_open = True
             self.entry.focus_set()
+            self.after_idle(lambda: setattr(self, "_suppress_focus_open", False))
         else:
             self._close_dropdown()
 
     def _on_focus_in(self, event=None):
-        if self._dropdown is None:
+        if not self._suppress_focus_open and self._dropdown is None and self.winfo_ismapped():
             self._open_dropdown()
 
+    def _on_toplevel_focus_out(self, event=None):
+        if self._dropdown is None:
+            return
+        try:
+            focused = self.winfo_toplevel().focus_get()
+            if focused is not None and focused.winfo_toplevel() in (self.winfo_toplevel(), self._dropdown):
+                return
+        except Exception:
+            pass
+        self._close_dropdown()
+
     def _open_dropdown(self):
-        if self._dropdown is not None:
+        if self._dropdown is not None or not self.winfo_ismapped():
             return
 
         self.update_idletasks()
@@ -142,9 +167,9 @@ class CTkSearchableComboBox(ctk.CTkFrame):
         )
 
         self._dropdown = ctk.CTkToplevel(self)
+        self._dropdown.transient(self.winfo_toplevel())
         self._dropdown.overrideredirect(True)          # no title bar / borders
         self._dropdown.geometry(f"{total_width}x{drop_height}+{x}+{y}")
-        self._dropdown.attributes("-topmost", True)
         try:
             # keep the popup from stealing focus/taskbar entry on some platforms
             self._dropdown.attributes("-alpha", 0.98)
@@ -245,9 +270,11 @@ class CTkSearchableComboBox(ctk.CTkFrame):
             self._item_widgets.append(btn)
 
     def _select(self, value):
-        self.entry_var.set(value)
+        self.set(value)
         self._close_dropdown()
+        self._suppress_focus_open = True
         self.entry.focus_set()
+        self.after_idle(lambda: setattr(self, "_suppress_focus_open", False))
         if self.command:
             self.command(value)
 

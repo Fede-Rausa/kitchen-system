@@ -7,6 +7,7 @@ import shutil
 import polars as pl
 from ks.datacenter.ks_datacenter import Datacenter, _atomic_write_csv
 from ks.datacenter.ks_general_settings import ProjectSettings, VALID_SEPARATORS
+from ks.datacenter.printer_engine import ensure_default_templates
 from ks.datacenter.schema import (
     CORE_SCHEMA,
     TABLE_ORDER,
@@ -77,6 +78,7 @@ def create_project(
 
     _init_project_dirs(project_dir)
     _write_default_json_files(project_dir, separator=sep, merged=False)
+    ensure_default_templates(project_dir)
     tables = get_initial_tables(demo=demo)
     for table_name, df in tables.items():
         _atomic_write_csv(df, project_dir / "csv" / f"{table_name}.csv", sep)
@@ -187,6 +189,7 @@ def merge_projects(
 
     _init_project_dirs(target_dir)
     _write_default_json_files(target_dir, separator=sep, merged=True)
+    ensure_default_templates(target_dir)
     projects_df = pl.DataFrame(projects_rows, schema=get_polars_schema("projects"))
     _atomic_write_csv(projects_df, target_dir / "csv" / "projects.csv", sep)
     for table_name, df in merged_tables.items():

@@ -18,4 +18,5 @@ dependencies = [
     "streamlit-agraph>=0.0.45",
     "tktimepicker>=2.0.2",
     "win32printing>=0.1.3",
+    "xlsxwriter>=3.3.5",
 ]

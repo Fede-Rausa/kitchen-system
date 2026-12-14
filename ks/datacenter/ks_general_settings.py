@@ -15,11 +15,21 @@ def default_project_settings(csv_separator: str = ";") -> dict:
     return {
         "printer_name": None,
         "receipt_copies": 1,
+        "receipt_template": "default_receipt.json",
         "currency": "€",
         "csv_separator": sep,
         "appearance_mode": "dark",
         "color_theme": "blue",
     }
+
+
+def list_receipt_templates(project_dir: Path | str) -> list[str]:
+    """List available receipt template JSON filenames in a project. In: project_dir (Path|str). Out: sorted list[str]."""
+    rec_dir = Path(project_dir) / "json" / "receipts_templates"
+    if not rec_dir.exists():
+        return ["default_receipt.json"]
+    files = sorted(p.name for p in rec_dir.glob("*.json") if p.is_file())
+    return files or ["default_receipt.json"]
 
 
 def is_printing_available() -> bool:
@@ -88,6 +98,8 @@ class ProjectSettings:
             self.settings["receipt_copies"] = copies
         if "printer_name" in values:
             self.settings["printer_name"] = values["printer_name"] or None
+        if "receipt_template" in values and values["receipt_template"]:
+            self.settings["receipt_template"] = str(values["receipt_template"]).strip()
         if "currency" in values and values["currency"]:
             self.settings["currency"] = str(values["currency"])
         if "appearance_mode" in values and values["appearance_mode"] in VALID_APPEARANCE_MODES:

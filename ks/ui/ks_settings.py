@@ -7,6 +7,7 @@ from ks.datacenter.ks_general_settings import (
     VALID_COLOR_THEMES,
     is_printing_available,
     list_available_printers,
+    list_receipt_templates,
 )
 from ks.i18n.translator import get_language, t
 
@@ -90,6 +91,19 @@ class GeneralSettingsScreen(ctk.CTkFrame):
         self.copies_entry = ctk.CTkEntry(card, width=90)
         self.copies_entry.insert(0, str(settings.get("receipt_copies", 1)))
         self.copies_entry.grid(row=row, column=1, sticky="w", padx=16, pady=10)
+
+        # Receipt template
+        row += 1
+        ctk.CTkLabel(card, text=t("settings.receipt_template"), font=("Segoe UI", 13)).grid(
+            row=row, column=0, sticky="w", padx=16, pady=10
+        )
+        tpls = list_receipt_templates(self.app.active_project_dir)
+        saved_tpl = settings.get("receipt_template", "default_receipt.json")
+        if saved_tpl not in tpls:
+            tpls = [saved_tpl, *tpls]
+        self.receipt_tpl_combo = ctk.CTkComboBox(card, values=tpls, state="readonly", width=260)
+        self.receipt_tpl_combo.set(saved_tpl)
+        self.receipt_tpl_combo.grid(row=row, column=1, sticky="w", padx=16, pady=10)
 
         # Currency
         row += 1
@@ -182,15 +196,32 @@ class GeneralSettingsScreen(ctk.CTkFrame):
             {
                 "printer_name": printer_val,
                 "receipt_copies": copies,
+                "receipt_template": self.receipt_tpl_combo.get(),
                 "currency": self.currency_combo.get(),
                 "appearance_mode": mode_val,
                 "color_theme": theme_val,
             }
         )
-        ctk.set_appearance_mode(mode_val)
         self.status_var.set(t("settings.status.saved"))
 
-        if new_lang != old_lang:
-            self.app.set_language(new_lang, stay_on="settings")
-        elif theme_val != old_theme:
-            self.app.set_colortheme(theme_val, stay_on="settings")
+        if new_lang != old_lang or theme_val != old_theme:
+            # Clear old widgets before switching appearance mode so CTk does not repaint widgets about to be destroyed
+            self.app.clear_workspace()
+            ctk.set_appearance_mode(mode_val)
+            if theme_val != old_theme:
+                ctk.set_default_color_theme(theme_val)
+            if new_lang != old_lang:
+                self.app.set_language(new_lang, stay_on="settings")
+            else:
+                self.app.build_project_workspace(initial_screen="settings")
+        else:
+            ctk.set_appearance_mode(mode_val)
+
+    def refresh_receipt_templates(self) -> None:
+        """Refresh the receipt template dropdown when returning to General Settings. In: none. Out: None."""
+        tpls = list_receipt_templates(self.app.active_project_dir)
+        current = self.receipt_tpl_combo.get() or self.app.project_settings.get("receipt_template", "default_receipt.json")
+        if current not in tpls:
+            tpls = [current, *tpls]
+        self.receipt_tpl_combo.configure(values=tpls)
+        self.receipt_tpl_combo.set(current)

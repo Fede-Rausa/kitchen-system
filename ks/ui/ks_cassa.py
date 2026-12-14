@@ -17,6 +17,7 @@ from ks.datacenter.pos_logic import (
     resolve_update_prices,
     validate_voucher_usage,
 )
+from ks.datacenter.printer_engine import print_order_documents
 from ks.datacenter.schema import PAYMENT_METHODS
 from ks.i18n.translator import t
 
@@ -117,22 +118,75 @@ class CassaScreen(ctk.CTkFrame):
         self.menus_scroll.grid(row=1, column=0, sticky="nsew")
         self.menus_scroll.grid_columnconfigure(0, weight=1)
 
-        # Vouchers panel structure (Use + Buy side by side)
+        # Vouchers panel structure (two clearly distinct bordered cards: Use vs Buy)
         self.vouchers_frame.grid_columnconfigure(0, weight=1)
         self.vouchers_frame.grid_columnconfigure(1, weight=1)
-        self.vouchers_frame.grid_rowconfigure(1, weight=1)
-        ctk.CTkLabel(self.vouchers_frame, text=t("pos.use_voucher"), font=("Segoe UI", 14, "bold")).grid(
-            row=0, column=0, sticky="w", padx=8, pady=(4, 4)
+        self.vouchers_frame.grid_rowconfigure(0, weight=1)
+
+        use_card = ctk.CTkFrame(self.vouchers_frame, corner_radius=8, border_width=2, border_color=("gray70", "gray35"))
+        use_card.grid(row=0, column=0, sticky="nsew", padx=(0, 6), pady=2)
+        use_card.grid_columnconfigure(0, weight=1)
+        use_card.grid_rowconfigure(2, weight=1)
+
+        use_hdr = ctk.CTkFrame(use_card, fg_color=("gray85", "gray22"), corner_radius=6)
+        use_hdr.grid(row=0, column=0, sticky="ew", padx=8, pady=(8, 4))
+        use_hdr.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(
+            use_hdr,
+            text=t("pos.use_voucher_badge"),
+            font=("Segoe UI", 11, "bold"),
+            fg_color=("#E65100", "#BF360C"),
+            text_color="white",
+            corner_radius=4,
+            padx=8,
+            pady=2,
+        ).grid(row=0, column=0, padx=(8, 8), pady=6)
+        ctk.CTkLabel(use_hdr, text=t("pos.use_voucher"), font=("Segoe UI", 14, "bold"), anchor="w").grid(
+            row=0, column=1, sticky="ew", padx=(0, 8), pady=6
         )
-        ctk.CTkLabel(self.vouchers_frame, text=t("pos.buy_voucher"), font=("Segoe UI", 14, "bold")).grid(
-            row=0, column=1, sticky="w", padx=8, pady=(4, 4)
-        )
-        self.v_used_scroll = ctk.CTkScrollableFrame(self.vouchers_frame, corner_radius=6)
-        self.v_used_scroll.grid(row=1, column=0, sticky="nsew", padx=(0, 4))
+        ctk.CTkLabel(
+            use_card,
+            text=t("pos.use_voucher_hint"),
+            font=("Segoe UI", 11),
+            text_color=("gray35", "gray70"),
+            anchor="w",
+        ).grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 4))
+
+        self.v_used_scroll = ctk.CTkScrollableFrame(use_card, corner_radius=6)
+        self.v_used_scroll.grid(row=2, column=0, sticky="nsew", padx=8, pady=(0, 8))
         self.v_used_scroll.grid_columnconfigure(0, weight=1)
 
-        self.v_sold_scroll = ctk.CTkScrollableFrame(self.vouchers_frame, corner_radius=6)
-        self.v_sold_scroll.grid(row=1, column=1, sticky="nsew", padx=(4, 0))
+        buy_card = ctk.CTkFrame(self.vouchers_frame, corner_radius=8, border_width=2, border_color=("gray70", "gray35"))
+        buy_card.grid(row=0, column=1, sticky="nsew", padx=(6, 0), pady=2)
+        buy_card.grid_columnconfigure(0, weight=1)
+        buy_card.grid_rowconfigure(2, weight=1)
+
+        buy_hdr = ctk.CTkFrame(buy_card, fg_color=("gray85", "gray22"), corner_radius=6)
+        buy_hdr.grid(row=0, column=0, sticky="ew", padx=8, pady=(8, 4))
+        buy_hdr.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(
+            buy_hdr,
+            text=t("pos.buy_voucher_badge"),
+            font=("Segoe UI", 11, "bold"),
+            fg_color=("#2E7D32", "#1B5E20"),
+            text_color="white",
+            corner_radius=4,
+            padx=8,
+            pady=2,
+        ).grid(row=0, column=0, padx=(8, 8), pady=6)
+        ctk.CTkLabel(buy_hdr, text=t("pos.buy_voucher"), font=("Segoe UI", 14, "bold"), anchor="w").grid(
+            row=0, column=1, sticky="ew", padx=(0, 8), pady=6
+        )
+        ctk.CTkLabel(
+            buy_card,
+            text=t("pos.buy_voucher_hint"),
+            font=("Segoe UI", 11),
+            text_color=("gray35", "gray70"),
+            anchor="w",
+        ).grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 4))
+
+        self.v_sold_scroll = ctk.CTkScrollableFrame(buy_card, corner_radius=6)
+        self.v_sold_scroll.grid(row=2, column=0, sticky="nsew", padx=8, pady=(0, 8))
         self.v_sold_scroll.grid_columnconfigure(0, weight=1)
 
         self._show_canvas_panel("products")
@@ -292,8 +346,16 @@ class CassaScreen(ctk.CTkFrame):
         self.invoice_search = CTkSearchableComboBox(self.update_controls, values=[], width=130)
         self.invoice_search.grid(row=0, column=1, padx=4)
         ctk.CTkButton(self.update_controls, text=t("pos.load_invoice"), width=90, command=self.on_load_invoice_click).grid(
-            row=0, column=2, padx=(6, 0)
+            row=0, column=2, padx=(6, 4)
         )
+        self.reprint_btn = ctk.CTkButton(
+            self.update_controls,
+            text=t("pos.reprint"),
+            width=130,
+            state="disabled",
+            command=self.on_reprint_click,
+        )
+        self.reprint_btn.grid(row=0, column=3, padx=(4, 0))
         self.update_controls.grid_remove()
 
         ctk.CTkButton(
@@ -472,12 +534,12 @@ class CassaScreen(ctk.CTkFrame):
 
             sb_use = CTkSpinbox(
                 self.v_used_scroll,
-                text=f"{v['voucher_name']} (-{self.currency} {val:.2f})",
+                text=f"{v['voucher_name']}  [-{self.currency} {val:.2f}]",
                 value=0,
                 min_value=0,
                 max_value=100,
                 step_value=1,
-                sep=" : ",
+                sep="",
                 callback_fun=self.on_menu_or_voucher_changed,
             )
             sb_use.grid(row=idx, column=0, sticky="ew", padx=4, pady=3)
@@ -485,12 +547,12 @@ class CassaScreen(ctk.CTkFrame):
 
             sb_buy = CTkSpinbox(
                 self.v_sold_scroll,
-                text=f"{v['voucher_name']} (+{self.currency} {prc:.2f})",
+                text=f"{v['voucher_name']}  [+{self.currency} {prc:.2f}]",
                 value=0,
                 min_value=0,
                 max_value=100,
                 step_value=1,
-                sep=" : ",
+                sep="",
                 callback_fun=self.on_menu_or_voucher_changed,
             )
             sb_buy.grid(row=idx, column=0, sticky="ew", padx=4, pady=3)
@@ -605,6 +667,8 @@ class CassaScreen(ctk.CTkFrame):
         has_items = totals["n_products"] > 0 or sum(v_sold.values()) > 0
         can_confirm = has_items and (self.mode != "update" or self.editing_invoice_id is not None)
         self.confirm_btn.configure(state="normal" if can_confirm else "disabled")
+        if hasattr(self, "reprint_btn"):
+            self.reprint_btn.configure(state="normal" if self.editing_invoice_id is not None else "disabled")
 
     def _update_summary_title(self) -> None:
         """Update the order number header in the summary card. In: none. Out: None."""
@@ -770,11 +834,113 @@ class CassaScreen(ctk.CTkFrame):
                 voucher_sold_rows=vs_rows,
                 update_invoice_id=self.editing_invoice_id,
             )
-            self.on_clear_click()
-            key = "pos.status.updated" if was_update else "pos.status.saved"
-            self.status_var.set(t(key, id=str(saved_id).zfill(3), time=now_time[:5]))
         except Exception as exc:
             CTkMessagebox(title=t("common.error"), message=str(exc), icon="cancel")
+            return
+
+        print_notices: list[str] = []
+        if not was_update:
+            order_ctx = self._build_print_context(saved_id, invoice_payload, prod_qtys, menu_qtys, v_used, v_sold)
+            purchased_vouchers = [
+                {
+                    "name": self.vouchers_by_id[vid]["voucher_name"],
+                    "qty": qty,
+                    "unit_price": self.historical_voucher_prices[vid],
+                    "printer_template": self.vouchers_by_id[vid]["printer_template"],
+                }
+                for vid, qty in v_sold.items()
+            ]
+            res = print_order_documents(
+                project_dir=self.app.active_project_dir,
+                printer_name=self.app.project_settings.get("printer_name"),
+                receipt_copies=self.app.project_settings.get("receipt_copies", 1),
+                order_ctx=order_ctx,
+                purchased_vouchers=purchased_vouchers,
+                receipt_template=self.app.project_settings.get("receipt_template", "default_receipt.json"),
+            )
+            print_notices = [*res.get("warnings", []), *res.get("errors", [])]
+
+        self.on_clear_click()
+        key = "pos.status.updated" if was_update else "pos.status.saved"
+        self.status_var.set(t(key, id=str(saved_id).zfill(3), time=now_time[:5]))
+        if print_notices:
+            CTkMessagebox(
+                title=t("common.warning"),
+                message=t("pos.print_error", id=str(saved_id).zfill(3), error="\n".join(print_notices)),
+                icon="warning",
+            )
+
+    def _build_print_context(
+        self,
+        invoice_id: int,
+        invoice_payload: dict,
+        prod_qtys: dict[int, int],
+        menu_qtys: dict[int, int],
+        v_used: dict[int, int],
+        v_sold: dict[int, int],
+    ) -> dict:
+        """Build printable context dictionary from order quantities and metadata. In: invoice_id, invoice_payload, qty dicts. Out: context dict."""
+        menus_by_id = {int(m["menu_id"]): m for m in self.dc.get_table_dicts("menu_discounts")}
+        vouchers_summary = []
+        for vid, qty in v_used.items():
+            v = self.vouchers_by_id.get(vid, {"voucher_name": f"Voucher #{vid}"})
+            vouchers_summary.append({"name": f"{v['voucher_name']} (-)", "qty": qty, "amount": self.historical_voucher_values[vid] * qty})
+        for vid, qty in v_sold.items():
+            v = self.vouchers_by_id.get(vid, {"voucher_name": f"Voucher #{vid}"})
+            vouchers_summary.append({"name": f"{v['voucher_name']} (+)", "qty": qty, "amount": self.historical_voucher_prices[vid] * qty})
+
+        return {
+            "invoice_id": invoice_id,
+            "currency": self.currency,
+            "timestamp": f"{invoice_payload['ts_date']} {invoice_payload['ts_time']}",
+            "customer_name": invoice_payload.get("customer_name", ""),
+            "table_id": invoice_payload.get("table_id", ""),
+            "payment_method": t(f"payment.{invoice_payload.get('payment_method', 'cash')}"),
+            "base_price": invoice_payload["base_price"],
+            "total_discounts": invoice_payload["total_discounts"],
+            "final_price": invoice_payload["final_price"],
+            "notes": invoice_payload.get("notes", ""),
+            "products": [
+                {"name": self.all_products[pid]["prod_name"], "qty": qty, "unit_price": self.active_prices[pid]}
+                for pid, qty in prod_qtys.items()
+            ],
+            "menus": [
+                {"name": menus_by_id.get(mid, {"menu_name": f"Menu #{mid}"})["menu_name"], "qty": qty, "unit_discount": self.historical_menu_discounts[mid]}
+                for mid, qty in menu_qtys.items()
+            ],
+            "vouchers": vouchers_summary,
+        }
+
+    def on_reprint_click(self) -> None:
+        """Reprint receipt for the currently loaded invoice without re-saving or re-issuing vouchers. In: none. Out: None."""
+        if self.editing_invoice_id is None:
+            return
+        bundle = self.dc.get_invoice_bundle(self.editing_invoice_id)
+        if bundle is None:
+            return
+        inv = bundle["invoice"]
+        prod_qtys = {int(r["prod_id"]): int(r["qty"]) for r in bundle["orders_products"]}
+        menu_qtys = {int(r["menu_id"]): int(r["qty"]) for r in bundle["orders_menu_used"]}
+        v_used = {int(r["voucher_id"]): int(r["qty"]) for r in bundle["orders_voucher_used"]}
+        v_sold = {int(r["voucher_id"]): int(r["qty"]) for r in bundle["orders_voucher_sold"]}
+        ctx = self._build_print_context(self.editing_invoice_id, inv, prod_qtys, menu_qtys, v_used, v_sold)
+        printer_name = self.app.project_settings.get("printer_name")
+        if not printer_name:
+            CTkMessagebox(title=t("common.warning"), message=t("printer.no_printer"), icon="warning")
+            return
+        res = print_order_documents(
+            project_dir=self.app.active_project_dir,
+            printer_name=printer_name,
+            receipt_copies=self.app.project_settings.get("receipt_copies", 1),
+            order_ctx=ctx,
+            purchased_vouchers=[],
+            receipt_template=self.app.project_settings.get("receipt_template", "default_receipt.json"),
+        )
+        notices = [*res.get("warnings", []), *res.get("errors", [])]
+        if notices:
+            CTkMessagebox(title=t("common.warning"), message="\n".join(notices), icon="warning")
+        else:
+            self.status_var.set(t("pos.status.reprinted", id=str(self.editing_invoice_id).zfill(3)))
 
     def on_clear_click(self) -> None:
         """Reset all POS inputs and reload current list prices without touching stored data. In: none. Out: None."""

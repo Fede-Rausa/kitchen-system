@@ -8,10 +8,13 @@ from ks.datacenter.ks_general_settings import ProjectSettings
 from ks.i18n.translator import load_language, t
 from ks.ui.ks_cassa import CassaScreen
 from ks.ui.ks_dimensions import DimensionsScreen
+from ks.ui.ks_export import ExportScreen
 from ks.ui.ks_navbar import navbar
 from ks.ui.ks_placeholder import PlaceholderScreen
+from ks.ui.ks_printer import PrinterEditorScreen
 from ks.ui.ks_projects import ProjectSessionScreen
 from ks.ui.ks_settings import GeneralSettingsScreen
+from ks.ui.ks_texteditor import NotebookScreen
 
 
 class App(ctk.CTk):
@@ -34,6 +37,7 @@ class App(ctk.CTk):
         self.dc: Datacenter | None = None
         self.navbar = None
         self.container = None
+        self.screen_factories: dict[str, callable] = {}
         self.screens: dict[str, ctk.CTkFrame] = {}
 
         self.show_project_session()
@@ -46,6 +50,7 @@ class App(ctk.CTk):
         if self.container is not None:
             self.container.destroy()
             self.container = None
+        self.screen_factories = {}
         self.screens = {}
 
     def show_project_session(self) -> None:
@@ -80,7 +85,7 @@ class App(ctk.CTk):
         self.build_project_workspace(initial_screen=initial_screen)
 
     def build_project_workspace(self, initial_screen: str = "cassa") -> None:
-        """Build navbar and all project screens for the active project. In: initial_screen (str). Out: None."""
+        """Build navbar and lazy screen factories for the active project, mounting only initial_screen. In: initial_screen (str). Out: None."""
         self.clear_workspace()
         proj_name = self.active_project_dir.name if self.active_project_dir else ""
         self.title(f"{t('app.title')} — {proj_name}")
@@ -90,28 +95,33 @@ class App(ctk.CTk):
         self.container.grid_columnconfigure(0, weight=1)
 
         table_count = len(self.dc.database) if self.dc else 0
-        self.screens = {
-            "cassa": CassaScreen(self.container, self),
-            "dimensions": DimensionsScreen(self.container, self),
-            "settings": GeneralSettingsScreen(self.container, self),
-            "printer": PlaceholderScreen(self.container, t("nav.printer"), "Fase 3 (M6)", proj_name, table_count),
-            "notebook": PlaceholderScreen(self.container, t("nav.notebook"), "Fase 3 (M7)", proj_name, table_count),
-            "export": PlaceholderScreen(self.container, t("nav.export"), "Fase 3 (M8)", proj_name, table_count),
-            "sql": PlaceholderScreen(self.container, t("nav.analysis.sql"), "Fase 4 (M9)", proj_name, table_count),
-            "plot": PlaceholderScreen(self.container, t("nav.analysis.plot"), "Fase 4 (M10)", proj_name, table_count),
-            "ml": PlaceholderScreen(self.container, t("nav.analysis.ml"), "Fase 4 (M11)", proj_name, table_count),
+        self.screen_factories = {
+            "cassa": lambda: CassaScreen(self.container, self),
+            "dimensions": lambda: DimensionsScreen(self.container, self),
+            "settings": lambda: GeneralSettingsScreen(self.container, self),
+            "printer": lambda: PrinterEditorScreen(self.container, self),
+            "notebook": lambda: NotebookScreen(self.container, self),
+            "export": lambda: ExportScreen(self.container, self),
+            "sql": lambda: PlaceholderScreen(self.container, t("nav.analysis.sql"), "Fase 4 (M9)", proj_name, table_count),
+            "plot": lambda: PlaceholderScreen(self.container, t("nav.analysis.plot"), "Fase 4 (M10)", proj_name, table_count),
+            "ml": lambda: PlaceholderScreen(self.container, t("nav.analysis.ml"), "Fase 4 (M11)", proj_name, table_count),
         }
 
-        self.navbar = navbar(self, self.screens)
+        self.navbar = navbar(self, self.screen_factories)
         self.container.pack(fill="both", expand=True)
-        for frame in self.screens.values():
-            frame.grid(row=0, column=0, sticky="nsew")
-        self.show_screen(initial_screen if initial_screen in self.screens else "cassa")
+        self.show_screen(initial_screen if initial_screen in self.screen_factories else "cassa")
 
     def show_screen(self, key: str) -> None:
-        """Raise the requested screen to the front. In: key (str). Out: None."""
+        """Instantiate on demand (if needed) and raise the requested screen to the front. In: key (str). Out: None."""
+        if key not in self.screens and key in self.screen_factories:
+            frame = self.screen_factories[key]()
+            frame.grid(row=0, column=0, sticky="nsew")
+            self.screens[key] = frame
         if key in self.screens:
-            self.screens[key].tkraise()
+            screen = self.screens[key]
+            if hasattr(screen, "refresh_receipt_templates"):
+                screen.refresh_receipt_templates()
+            screen.tkraise()
 
     def on_dimensions_updated(self) -> None:
         """Refresh the Cassa screen immediately when any dimension table changes. In: none. Out: None."""

@@ -161,6 +161,7 @@ Lo schema in [`docs/ks_schema.dbml`](./ks_schema.dbml) definisce **16 tabelle co
 | :--- | :--- | :--- | :--- |
 | `printer_name` | `str \| null` | `null` | Nome stampante Windows collegata (`null` = nessuna stampa) |
 | `receipt_copies` | `int` | `1` | Numero di copie stampate per ogni scontrino (`>= 1`) |
+| `receipt_template` | `str` | `"default_receipt.json"` | Template JSON attivo per gli scontrini in `json/receipts_templates/` |
 | `currency` | `str` | `"€"` | Simbolo valuta mostrato accanto a prezzi e importi (`€`, `$`, `£`, …) |
 | `csv_separator` | `str` | `";"` | Separatore dei CSV del progetto (`;`, `\t`, `\|`), fissato alla creazione |
 | `appearance_mode` | `str` | `"dark"` | Tema chiaro/scuro (`"dark"` \| `"light"`) |
@@ -262,8 +263,8 @@ Gestisce la definizione e la stampa di scontrini e voucher tramite file JSON str
 - **Regola di sicurezza**: al click su `Confirm` in Cassa, l'ordine viene **sempre salvato prima sui CSV** e solo dopo si avvia la stampa. Errori di stampa (stampante spenta, non trovata, file PDF aperto in `Microsoft Print to PDF`) mostrano un avviso (`CTkMessagebox`) senza perdere i dati dell'ordine.
 - **Comportamento alla conferma**:
   - Se `printer_name` è `null` o l'OS non supporta `win32printing`, la stampa viene saltata silenziosamente (o con avviso se richiesta manualmente).
-  - Altrimenti stampa `receipt_copies` copie dello scontrino dell'ordine, più **1 stampa per ogni unità di voucher acquistato** (`buy voucher`) usando il relativo `voucher_types.printer_template`.
-- **Ristampa**: in modalità `update invoice` è disponibile un pulsante **`Ristampa scontrino`** per ristampare una fattura esistente senza ricrearla.
+  - Su **`Nuovo ordine`**, stampa `receipt_copies` copie dello scontrino usando il template attivo configurato in `settings.json` (`receipt_template`, default `"default_receipt.json"`; se mancante o illeggibile, mostra un avviso e usa `default_receipt.json` se disponibile senza perdere l'ordine), più **1 stampa per ogni unità di voucher acquistato** (`orders_voucher_sold` / `buy voucher`) usando il relativo `voucher_types.printer_template` (mai per i voucher usati).
+  - Su **`Modifica ordine`** (`AGGIORNA ORDINE`), **non** ristampa automaticamente scontrini o voucher già emessi; l'utente può usare il pulsante dedicato **`Ristampa scontrino`** per ristampare il solo scontrino dell'ordine caricato senza risalvarlo né riemettere voucher.
 
 #### Sottomodulo 6b — Printer Editor UI
 - Interfaccia per creare, modificare e riordinare i blocchi dei template JSON salvati in `json/receipts_templates/` e `json/voucher_templates/`, più un pulsante **`Stampa di prova`** (utilizzabile con `Microsoft Print to PDF` per anteprima).
@@ -295,8 +296,8 @@ Pannello dedicato all'esportazione dei dati del progetto verso strumenti esterni
 - Esportazione in un unico file `.xlsx` (un foglio per tabella) tramite Polars (`write_excel` / `xlsxwriter`) nel percorso scelto dall'utente.
 
 #### Sottomodulo 8b — Export Power BI (`.pbip`)
-- Usa un **template `.pbip` pre-costruito** (che contiene già il modello semantico e le relazioni di `ks_schema.dbml`) e lo copia nella cartella `projects/<nome>/PowerBI/`, aggiornando automaticamente il parametro del percorso sorgente verso `projects/<nome>/csv/` (e opzionalmente `csv_derived/`).
-- In questo modo l'utente può aprire il progetto direttamente in Power BI Desktop e aggiornare dashboard e report senza dover ricostruire manualmente tabelle e relazioni.
+- Usa un **template `.pbip` pre-costruito** (cartella completa con modello semantico e relazioni di `ks_schema.dbml`) presente nel workspace e lo copia nella cartella `projects/<nome>/PowerBI/`, aggiornando automaticamente il parametro del percorso sorgente verso `projects/<nome>/csv/` (e opzionalmente `csv_derived/`), senza sovrascrivere file esistenti.
+- Se il template `.pbip` non è presente nel workspace, la funzione resta esplicitamente segnalata come **bloccata** nella UI (senza generare file `.pbip` segnaposto).
 
 ---
 

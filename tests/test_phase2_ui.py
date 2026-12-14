@@ -36,6 +36,8 @@ class TestPhase2Widgets(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.tmp_path = Path(self.tmp.name)
         self.app, self.proj_dir = _make_isolated_app(self.tmp_path, demo=True)
+        self.app.show_screen("dimensions")
+        self.app.show_screen("cassa")
         self.cassa = self.app.screens["cassa"]
         self.dims = self.app.screens["dimensions"]
 
@@ -261,6 +263,7 @@ class TestPhase2Widgets(unittest.TestCase):
 
         # Expired voucher (yesterday) excluded from Cassa
         yesterday = (date.today() - timedelta(days=1)).isoformat()
+        self.app.show_screen("dimensions")
         v_tab = self.app.screens["dimensions"].tabs["dim.tab.vouchers"]
         v_entry = v_tab.row_entries[0]
         v_entry["exp"].delete(0, "end")

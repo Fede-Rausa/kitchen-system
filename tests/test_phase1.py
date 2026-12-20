@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from ks.datacenter.app_config import load_app_config, save_app_config
 from ks.datacenter.dbml_to_schema import DEFAULT_DBML_PATH, DEFAULT_SCHEMA_JSON_PATH, parse_dbml
+from ks.datacenter.ks_schema_dbml import KS_SCHEMA_DBML
 from ks.datacenter.ks_datacenter import Datacenter
 from ks.datacenter.ks_general_settings import ProjectSettings, list_available_printers
 from ks.datacenter.project_manager import (
@@ -60,10 +61,10 @@ class TestSchemaSyncAndUom(unittest.TestCase):
     """Tests for DBML -> docs/schema.json sync and UOM conversion factors."""
 
     def test_schema_json_matches_dbml(self):
-        """Verify committed docs/schema.json is 100% in sync with docs/ks_schema.dbml. In: none. Out: None."""
-        parsed = parse_dbml(DEFAULT_DBML_PATH.read_text(encoding="utf-8"))
+        """Verify committed docs/schema.json matches docs/ks_schema.dbml and the embedded DBML text. In: none. Out: None."""
         committed = json.loads(DEFAULT_SCHEMA_JSON_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(parsed, committed)
+        self.assertEqual(parse_dbml(DEFAULT_DBML_PATH.read_text(encoding="utf-8")), committed)
+        self.assertEqual(parse_dbml(KS_SCHEMA_DBML), committed)
         self.assertEqual(len(committed["tables"]), 16)
         self.assertNotIn("base_price", committed["tables"]["menu_discounts"]["columns"])
         self.assertNotIn("final_price", committed["tables"]["menu_discounts"]["columns"])

@@ -1,10 +1,11 @@
-"""Runtime schema loader backed by docs/schema.json and demo dataset builder."""
+"""Runtime schema loader built from the DBML text shipped inside the app, plus demo dataset builder."""
 
 from datetime import date, time
 import json
 from pathlib import Path
 import polars as pl
-from ks.datacenter.dbml_to_schema import DEFAULT_SCHEMA_JSON_PATH, generate_schema_json
+from ks.datacenter.dbml_to_schema import parse_dbml
+from ks.datacenter.ks_schema_dbml import KS_SCHEMA_DBML
 from ks.datacenter.uom import get_default_uom_dataframe
 
 DTYPE_MAP = {
@@ -28,13 +29,9 @@ PROJECTS_TABLE_SCHEMA = {
 }
 
 
-def load_core_schema(schema_path: Path | str = DEFAULT_SCHEMA_JSON_PATH) -> dict:
-    """Load the machine-readable schema from docs/schema.json. In: schema_path (Path|str). Out: schema dict."""
-    path = Path(schema_path)
-    if not path.exists():
-        return generate_schema_json(output_path=path)
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
+def load_core_schema(dbml_text: str = KS_SCHEMA_DBML) -> dict:
+    """Build the machine-readable schema from embedded DBML text. In: dbml_text (str). Out: schema dict."""
+    return parse_dbml(dbml_text)
 
 
 _SCHEMA_DATA = load_core_schema()

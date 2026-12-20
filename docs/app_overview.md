@@ -128,13 +128,14 @@ Poiché i CSV non hanno vincoli nativi, `ks/datacenter` garantisce:
 4. **Scrittura atomica**: il salvataggio di una fattura (`invoices` + `orders_products`, `orders_menu_used`, `orders_voucher_used`, `orders_voucher_sold`) avviene in modalità *all-or-nothing* (scrittura su file temporaneo + replace) e aggiorna immediatamente `pl.SQLContext`.
 5. **Arrotondamento monetario**: tutti i valori monetari (`Float64`) vengono arrotondati a 2 decimali in scrittura (`round(val, 2)`).
 
-#### Fonte machine-readable unica (`docs/schema.json`)
-- **`docs/ks_schema.dbml`** è la fonte di verità umana; **`docs/schema.json`** è la fonte machine-readable unica usata a runtime da `ks/datacenter` per tipi Polars, chiavi PK/FK, vincoli `not_null`/`unique`, enum (`payment_method`) e ordine topologico.
-- Ogni volta che si modifica `docs/ks_schema.dbml`, `docs/schema.json` va rigenerato e committato con:
+#### Fonte di verità dello schema (DBML incorporato)
+- **`ks/datacenter/ks_schema_dbml.py`** (`KS_SCHEMA_DBML`) è la fonte di verità usata a runtime: è una stringa Python, quindi finisce compilata nell'eseguibile e l'app non legge nessun file `docs/` all'avvio. Da lì `parse_dbml()` ricava tipi Polars, chiavi PK/FK, vincoli `not_null`/`unique`, enum (`payment_method`) e ordine topologico.
+- **`docs/ks_schema.dbml`** è la stessa definizione in forma leggibile dall'uomo; **`docs/schema.json`** è l'artefatto machine-readable generato, utile per ispezione e per i test. Nessuno dei due serve all'app confezionata.
+- Ogni volta che si modifica lo schema, aggiorna `KS_SCHEMA_DBML` e `docs/ks_schema.dbml` in modo coerente, poi rigenera e committa `docs/schema.json` con:
   ```powershell
   .venv\Scripts\python.exe -m ks.datacenter.dbml_to_schema
   ```
-  *(oppure `uv run python -m ks.datacenter.dbml_to_schema`)*. Alla creazione di ogni progetto, `docs/schema.json` viene copiato/adattato in `projects/<nome>/json/schema.json`.
+  *(oppure `uv run python -m ks.datacenter.dbml_to_schema`)*. `tests/test_phase1.py` confronta DBML di repo, DBML incorporato e `docs/schema.json`: se divergono, i test falliscono. Alla creazione di ogni progetto, lo schema viene copiato/adattato in `projects/<nome>/json/schema.json`.
 
 #### Struttura delle 16 tabelle core e regole chiave
 Lo schema in [`docs/ks_schema.dbml`](./ks_schema.dbml) definisce **16 tabelle core** (5 fact vendite, 10 dimensionali + 1 tabella di riferimento `uom_conversions`), con le seguenti regole vincolanti:
@@ -296,8 +297,9 @@ Pannello dedicato all'esportazione dei dati del progetto verso strumenti esterni
 - Esportazione in un unico file `.xlsx` (un foglio per tabella) tramite Polars (`write_excel` / `xlsxwriter`) nel percorso scelto dall'utente.
 
 #### Sottomodulo 8b — Export Power BI (`.pbip`)
-- Usa un **template `.pbip` pre-costruito** (cartella completa con modello semantico e relazioni di `ks_schema.dbml`) presente nel workspace e lo copia nella cartella `projects/<nome>/PowerBI/`, aggiornando automaticamente il parametro del percorso sorgente verso `projects/<nome>/csv/` (e opzionalmente `csv_derived/`), senza sovrascrivere file esistenti.
-- Se il template `.pbip` non è presente nel workspace, la funzione resta esplicitamente segnalata come **bloccata** nella UI (senza generare file `.pbip` segnaposto).
+- Genera un report vendite `.pbip` nella cartella `projects/<nome>/PowerBI/`, con modello semantico e relazioni basati su `docs/schema.json`.
+- Il modello importa le tabelle core dai CSV del progetto attivo, rispettando il separatore configurato; il report include fatturato totale, numero ordini, scontrino medio, andamento giornaliero e valore articoli per prodotto.
+- Ogni export crea una nuova cartella report (con suffisso progressivo se necessario), senza sovrascrivere report esistenti. Aprire il file `.pbip` con Power BI Desktop per caricare/aggiornare i dati.
 
 ---
 

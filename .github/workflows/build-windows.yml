@@ -1,0 +1,86 @@
+name: Build Windows application
+
+on:
+  push:
+    branches:
+      - feature/automated-deployment-power-bi-export
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.5"
+          cache: pip
+
+      - name: Install application and build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install .
+          python -m pip install pyinstaller
+
+      - name: Build standalone executable
+        run: >
+          pyinstaller ks_main.py
+          --onefile
+          --windowed
+          --clean
+          --noconfirm
+          --name KitchenSystem
+          --collect-all customtkinter
+          --collect-all CTkMessagebox
+          --collect-all ctkcolorpicker
+          --collect-all CTkMenuBar
+          --collect-all polars
+          --collect-all matplotlib
+          --collect-all networkx
+          --collect-all pandas
+          --collect-all xlsxwriter
+          --collect-submodules win32printing
+          --hidden-import win32print
+          --hidden-import win32ui
+
+      - name: Prepare portable distribution
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path package | Out-Null
+          Copy-Item dist/KitchenSystem.exe package/
+          @'
+          Kitchen System - Windows
+          ========================
+
+          Run KitchenSystem.exe. On first launch the application creates:
+          - app_config.json
+          - projects/ (one folder per workspace)
+
+          Keep these files and folders beside the executable to preserve settings
+          and project data when moving or backing up the application.
+          The application needs write permission in its containing folder.
+          '@ | Set-Content -Encoding utf8 package/README.txt
+          Compress-Archive -Path package/* -DestinationPath KitchenSystem-Windows.zip -Force
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KitchenSystem-Windows
+          path: KitchenSystem-Windows.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release for version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: KitchenSystem-Windows.zip

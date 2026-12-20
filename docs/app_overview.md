@@ -30,7 +30,7 @@ La struttura dati e l'applicazione devono supportare:
 - **Analisi SQL approfondita** tramite engine `polars` (`pl.SQLContext`).
 - **Previsioni e modelli statistici/ML** (es. serie storiche, regressione, classificazione) su dataset generati da query.
 - **Codice funzionante, minimale ma ben commentato**, sviluppato per moduli incrementali indipendenti.
-- **Multilingua (`IT` / `EN`)**: tutte le etichette UI passano da un piccolo modulo di traduzione (`ks/i18n/` con `it.json` e `en.json` + helper `t(key)`), selezionabile già all'avvio e modificabile in seguito dalle impostazioni.
+- **Multilingua (`IT` / `EN`)**: tutte le etichette UI passano da un piccolo modulo di traduzione (`ks/i18n/` con l'helper `t(key)`), selezionabile già all'avvio e modificabile in seguito dalle impostazioni. A runtime le stringhe vengono dai dizionari Python incorporati in `ks/i18n/translations.py` (unica fonte, compilata nell'eseguibile); `it.json` e `en.json` restano la stessa tabella in forma leggibile e vengono confrontati dai test, come `docs/ks_schema.dbml` per lo schema.
 
 #### Stack tecnologico e compatibilità OS
 - **Dipendenze Core (obbligatorie, cross-platform)**:

@@ -18,6 +18,7 @@ from ks.datacenter.project_manager import (
 )
 from ks.datacenter.schema import CORE_SCHEMA, PAYMENT_METHODS, TABLE_ORDER
 from ks.datacenter.uom import convert_uom
+from ks.i18n.translations import EN_TRANSLATIONS, IT_TRANSLATIONS
 from ks.i18n.translator import get_language, load_language, t
 
 
@@ -25,10 +26,12 @@ class TestI18nAndAppConfig(unittest.TestCase):
     """Tests for IT/EN translations and global app_config.json."""
 
     def test_it_and_en_have_identical_keys(self):
-        """Verify it.json and en.json define the exact same translation keys. In: none. Out: None."""
+        """Verify JSON files and embedded dicts agree and define the same translation keys. In: none. Out: None."""
         i18n_dir = Path("ks/i18n")
         it_data = json.loads((i18n_dir / "it.json").read_text(encoding="utf-8"))
         en_data = json.loads((i18n_dir / "en.json").read_text(encoding="utf-8"))
+        self.assertEqual(it_data, IT_TRANSLATIONS)
+        self.assertEqual(en_data, EN_TRANSLATIONS)
         self.assertEqual(set(it_data.keys()), set(en_data.keys()))
         for method in PAYMENT_METHODS:
             self.assertIn(f"payment.{method}", it_data)

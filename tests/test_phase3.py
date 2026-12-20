@@ -391,10 +391,60 @@ class TestM8aExcelExport(unittest.TestCase):
             self.assertEqual(expressions["CsvSeparator"], '";" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]')
             self.assertEqual(
                 visual_types,
-                {"cardVisual", "lineChart", "clusteredBarChart"},
+                {"cardVisual", "lineChart", "clusteredBarChart", "slicer"},
             )
-            self.assertEqual(len(visual_files), 5)
+            self.assertEqual(len(visual_files), 6)
             self.assertEqual(len(tables["invoices"]["measures"]), 3)
+
+    def test_powerbi_report_pages_use_existing_model_fields_and_do_not_overlap(self):
+        """Verify every page visual references real model columns/measures, fits the canvas without overlaps, and the theme is registered on disk. In: none. Out: None."""
+        with tempfile.TemporaryDirectory() as tmp:
+            project = create_project(Path(tmp), "PowerBIPages", demo=True)
+            pbip_path = export_powerbi_sales_report(project)
+            package, stem = pbip_path.parent, pbip_path.stem
+            report_dir = package / f"{stem}.Report"
+            model = json.loads((package / f"{stem}.SemanticModel" / "model.bim").read_text(encoding="utf-8"))["model"]
+            fields = {
+                table["name"]: {
+                    "Column": {column["name"] for column in table["columns"]},
+                    "Measure": {measure["name"] for measure in table.get("measures", [])},
+                }
+                for table in model["tables"]
+            }
+            pages = json.loads((report_dir / "definition" / "pages" / "pages.json").read_text(encoding="utf-8"))
+            self.assertEqual(pages["pageOrder"], ["sales_overview", "products", "categories"])
+
+            for page_name in pages["pageOrder"]:
+                visuals = [
+                    json.loads(path.read_text(encoding="utf-8"))
+                    for path in (report_dir / "definition" / "pages" / page_name / "visuals").glob("*/visual.json")
+                ]
+                self.assertGreaterEqual(len(visuals), 6)
+                for visual in visuals:
+                    for role in visual["visual"]["query"]["queryState"].values():
+                        for projection in role["projections"]:
+                            field = projection["field"]
+                            if "Aggregation" in field:
+                                field = field["Aggregation"]["Expression"]
+                            kind, reference = next(iter(field.items()))
+                            entity = reference["Expression"]["SourceRef"]["Entity"]
+                            self.assertIn(reference["Property"], fields[entity][kind], f"{page_name}: {entity}.{reference['Property']}")
+                boxes = [visual["position"] for visual in visuals]
+                for box in boxes:
+                    self.assertLessEqual(box["x"] + box["width"], 1280)
+                    self.assertLessEqual(box["y"] + box["height"], 720)
+                for index, first in enumerate(boxes):
+                    for second in boxes[index + 1:]:
+                        separated = (
+                            first["x"] + first["width"] <= second["x"] or second["x"] + second["width"] <= first["x"]
+                            or first["y"] + first["height"] <= second["y"] or second["y"] + second["height"] <= first["y"]
+                        )
+                        self.assertTrue(separated, f"overlapping visuals on {page_name}")
+
+            report = json.loads((report_dir / "definition" / "report.json").read_text(encoding="utf-8"))
+            theme_item = report["resourcePackages"][0]["items"][0]
+            self.assertEqual(report["themeCollection"]["customTheme"]["name"], theme_item["name"])
+            self.assertTrue((report_dir / "StaticResources" / "RegisteredResources" / theme_item["path"]).is_file())
 
     def test_powerbi_export_never_overwrites_existing_report(self):
         """Verify repeated PBIP exports use a new package name and preserve the first report. In: none. Out: None."""

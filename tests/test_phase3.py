@@ -391,9 +391,9 @@ class TestM8aExcelExport(unittest.TestCase):
             self.assertEqual(expressions["CsvSeparator"], '";" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]')
             self.assertEqual(
                 visual_types,
-                {"cardVisual", "lineChart", "clusteredBarChart", "slicer"},
+                {"textbox", "slicer", "cardVisual", "lineStackedColumnComboChart", "donutChart", "clusteredBarChart"},
             )
-            self.assertEqual(len(visual_files), 6)
+            self.assertEqual(len(visual_files), 8)
             self.assertEqual(len(tables["invoices"]["measures"]), 3)
 
     def test_powerbi_report_pages_use_existing_model_fields_and_do_not_overlap(self):
@@ -420,15 +420,27 @@ class TestM8aExcelExport(unittest.TestCase):
                     for path in (report_dir / "definition" / "pages" / page_name / "visuals").glob("*/visual.json")
                 ]
                 self.assertGreaterEqual(len(visuals), 6)
+                self.assertEqual(sum(v["visual"]["visualType"] == "textbox" for v in visuals), 1, f"one header on {page_name}")
                 for visual in visuals:
-                    for role in visual["visual"]["query"]["queryState"].values():
-                        for projection in role["projections"]:
-                            field = projection["field"]
-                            if "Aggregation" in field:
-                                field = field["Aggregation"]["Expression"]
-                            kind, reference = next(iter(field.items()))
-                            entity = reference["Expression"]["SourceRef"]["Entity"]
-                            self.assertIn(reference["Property"], fields[entity][kind], f"{page_name}: {entity}.{reference['Property']}")
+                    query = visual["visual"].get("query", {})
+                    used = [p["field"] for role in query.get("queryState", {}).values() for p in role["projections"]]
+                    used += [item["field"] for item in query.get("sortDefinition", {}).get("sort", [])]
+                    for field in used:
+                        if "Aggregation" in field:
+                            field = field["Aggregation"]["Expression"]
+                        kind, reference = next(iter(field.items()))
+                        entity = reference["Expression"]["SourceRef"]["Entity"]
+                        self.assertIn(reference["Property"], fields[entity][kind], f"{page_name}: {entity}.{reference['Property']}")
+                    if visual["visual"]["visualType"] == "cardVisual":
+                        self.assertGreaterEqual(visual["position"]["height"], 140, "cards below 140 px clip their content")
+                        self.assertGreaterEqual(visual["position"]["width"], 290)
+                        label = visual["visual"]["objects"]["label"][0]["properties"]["show"]["expr"]["Literal"]["Value"]
+                        self.assertEqual(label, "false", "KPI title would be shown twice")
+                    if page_name != "sales_overview" and visual["name"] == "item_filter":
+                        selection = visual["visual"]["objects"]["selection"][0]["properties"]
+                        self.assertEqual(selection["singleSelect"]["expr"]["Literal"]["Value"], "false")
+                    if visual["visual"]["visualType"] == "pivotTable":
+                        self.assertEqual(len(visual["visual"]["query"]["queryState"]["Values"]["projections"]), 2)
                 boxes = [visual["position"] for visual in visuals]
                 for box in boxes:
                     self.assertLessEqual(box["x"] + box["width"], 1280)

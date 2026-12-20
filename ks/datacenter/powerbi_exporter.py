@@ -350,77 +350,112 @@ def _write_visuals(visual_dir: Path, visuals: list[dict]) -> None:
 
 
 def _build_pages() -> list[tuple[str, str, list[dict]]]:
-    """Build the report pages. In: none. Out: (page name, display name, visuals) per page (list[tuple])."""
-    return [
+    """Build the report pages, each starting with a minimal header. In: none. Out: (page name, display name, visuals) per page (list[tuple])."""
+    pages = [
         ("sales_overview", "Panoramica vendite", _build_sales_visuals()),
-        ("products", "Prodotti", _build_breakdown_visuals("products", "prod_name", "prodotto", legend=False)),
-        ("categories", "Categorie", _build_breakdown_visuals("categories", "cat_name", "categoria", legend=True)),
+        ("products", "Prodotti", _build_breakdown_visuals("products", "prod_name", "prodotto")),
+        ("categories", "Categorie", _build_breakdown_visuals("categories", "cat_name", "categoria")),
     ]
+    return [(name, display_name, [_build_header(display_name)] + visuals) for name, display_name, visuals in pages]
+
+
+def _build_header(page_title: str) -> dict:
+    """Build the minimal page header: app name and page title, no box. In: page_title (str). Out: textbox visual definition (dict)."""
+    semibold = "'Segoe UI Semibold', wf_segoe-ui_semibold, helvetica, arial, sans-serif"
+    regular = "'Segoe UI', wf_segoe-ui_normal, helvetica, arial, sans-serif"
+    runs = [
+        {"value": "Kitchen System", "textStyle": {"fontFamily": semibold, "fontSize": "16pt", "color": "#3D342B"}},
+        {"value": f"   ·   {page_title}", "textStyle": {"fontFamily": regular, "fontSize": "12pt", "color": "#8A7F74"}},
+    ]
+    hidden = {"properties": {"show": {"expr": {"Literal": {"Value": "false"}}}}}
+    visual = {
+        "visualType": "textbox",
+        "objects": {"general": [{"properties": {"paragraphs": [{"textRuns": runs}]}}]},
+        "visualContainerObjects": {"title": [hidden], "background": [hidden], "border": [hidden]},
+        "drillFilterOtherVisuals": True,
+    }
+    return _build_container("header", (20, 12, 1240, 44), visual)
+
+
+def _build_card(name: str, title: str, x: int, entity: str, prop: str, kind: str) -> dict:
+    """Build a KPI card in the top row (290x140, the minimum that avoids clipping). In: name, title (str), x (int), entity, prop, kind (field reference). Out: visual definition (dict)."""
+    # the container title names the KPI, so the label inside the card is hidden (showing both repeats it and clips)
+    hidden_label = {"label": [{"properties": {"show": {"expr": {"Literal": {"Value": "false"}}}}, "selector": {"id": "default"}}]}
+    return _build_visual(name, "cardVisual", title, (x, 64, 290, 140), [("Data", entity, prop, kind)], hidden_label)
 
 
 def _build_sales_visuals() -> list[dict]:
-    """Build the overview page: date filter, three invoice KPIs, revenue trend and sales by product. In: none. Out: visual definitions (list[dict])."""
+    """Build the overview page: date filter, three invoice KPIs, orders and revenue per day, payment method split. In: none. Out: visual definitions (list[dict])."""
     return [
-        _build_visual("date_filter", "slicer", "Periodo", (20, 20, 400, 90), [
+        _build_visual("date_filter", "slicer", "Periodo", (20, 64, 322, 140), [
             ("Values", "invoices", "ts_date", "Column"),
         ], _slicer_objects("Between")),
-        _build_visual("revenue_total", "cardVisual", "Fatturato totale", (440, 20, 260, 90), [
-            ("Data", "invoices", "Fatturato Totale", "Measure"),
-        ]),
-        _build_visual("invoice_count", "cardVisual", "Numero ordini", (720, 20, 260, 90), [
-            ("Data", "invoices", "Numero Ordini", "Measure"),
-        ]),
-        _build_visual("average_order", "cardVisual", "Scontrino medio", (1000, 20, 260, 90), [
-            ("Data", "invoices", "Scontrino Medio", "Measure"),
-        ]),
-        _build_visual("daily_revenue", "lineChart", "Andamento fatturato giornaliero", (20, 130, 750, 550), [
+        _build_card("revenue_total", "Fatturato totale", 358, "invoices", "Fatturato Totale", "Measure"),
+        _build_card("invoice_count", "Numero ordini", 664, "invoices", "Numero Ordini", "Measure"),
+        _build_card("average_order", "Scontrino medio", 970, "invoices", "Scontrino Medio", "Measure"),
+        _build_visual("daily_orders_revenue", "lineStackedColumnComboChart", "Ordini (colonne) e fatturato (linea) per giorno", (20, 220, 800, 480), [
             ("Category", "invoices", "ts_date", "Column"),
+            ("Y", "invoices", "Numero Ordini", "Measure"),
+            ("Y2", "invoices", "Fatturato Totale", "Measure"),
+        ]),
+        _build_visual("revenue_by_payment", "donutChart", "Fatturato per metodo di pagamento", (836, 220, 424, 232), [
+            ("Category", "invoices", "payment_method", "Column"),
             ("Y", "invoices", "Fatturato Totale", "Measure"),
         ]),
-        _build_visual("sales_by_product", "clusteredBarChart", "Valore articoli venduti per prodotto", (790, 130, 470, 550), [
-            ("Category", "products", "prod_name", "Column"),
-            ("Y", "orders_products", "Valore articoli venduti", "Measure"),
+        _build_visual("average_order_by_payment", "clusteredBarChart", "Scontrino medio per metodo di pagamento", (836, 468, 424, 232), [
+            ("Category", "invoices", "payment_method", "Column"),
+            ("Y", "invoices", "Scontrino Medio", "Measure"),
         ]),
     ]
 
 
-def _build_breakdown_visuals(entity: str, column: str, label: str, legend: bool) -> list[dict]:
-    """Build a page of quantity pie and price/quantity scatter filtered by date and by one dimension. In: entity (str), column (str), label (str, e.g. 'prodotto'), legend (bool, colour scatter by the dimension). Out: visual definitions (list[dict])."""
-    scatter_roles = [
-        ("Category", "invoices", "ts_date", "Column"),
-        ("X", "orders_products", "qty", "Sum"),
-        ("Y", "orders_products", "unit_price", "Avg"),
-        ("Size", "orders_products", "Valore articoli venduti", "Measure"),
-    ]
-    if legend:
-        scatter_roles.append(("Series", entity, column, "Column"))
+def _build_breakdown_visuals(entity: str, column: str, label: str) -> list[dict]:
+    """Build a page filtered by date and by several products/categories: KPIs, quantity pie, pivot table, value per date stacked by item. In: entity (str), column (str), label (str, e.g. 'prodotto'). Out: visual definitions (list[dict])."""
+    qty = ("orders_products", "qty", "Sum")
+    value = ("orders_products", "Valore articoli venduti", "Measure")
     return [
-        _build_visual("date_filter", "slicer", "Periodo", (20, 20, 380, 90), [
+        _build_visual("date_filter", "slicer", "Periodo", (20, 64, 306, 140), [
             ("Values", "invoices", "ts_date", "Column"),
         ], _slicer_objects("Between")),
-        _build_visual("item_filter", "slicer", label.capitalize(), (420, 20, 300, 90), [
+        _build_visual("item_filter", "slicer", label.capitalize(), (342, 64, 306, 140), [
             ("Values", entity, column, "Column"),
         ], _slicer_objects("Dropdown")),
-        _build_visual("quantity_total", "cardVisual", "Quantità venduta", (740, 20, 250, 90), [
-            ("Data", "orders_products", "qty", "Sum"),
-        ]),
-        _build_visual("items_value", "cardVisual", "Valore articoli venduti", (1010, 20, 250, 90), [
-            ("Data", "orders_products", "Valore articoli venduti", "Measure"),
-        ]),
-        _build_visual("quantity_share", "pieChart", f"Quantità venduta per {label}", (20, 130, 520, 550), [
+        _build_card("quantity_total", "Quantità venduta", 664, *qty),
+        _build_card("items_value", "Valore articoli venduti", 970, *value),
+        _build_visual("quantity_share", "pieChart", f"Quantità venduta per {label}", (20, 220, 400, 210), [
             ("Category", entity, column, "Column"),
-            ("Y", "orders_products", "qty", "Sum"),
+            ("Y", *qty),
+        ], sort=qty),
+        _build_visual("detail_pivot", "pivotTable", f"Dettaglio per {label}", (20, 446, 400, 254), [
+            ("Rows", entity, column, "Column"),
+            ("Values", *qty, "Quantità"),
+            ("Values", *value, "Valore"),
+        ], _pivot_objects(), sort=value),
+        _build_visual("value_by_date", "columnChart", f"Valore venduto per data e {label}", (436, 220, 824, 480), [
+            ("Category", "invoices", "ts_date", "Column"),
+            ("Series", entity, column, "Column"),
+            ("Y", *value),
         ]),
-        _build_visual("price_quantity_by_date", "scatterChart", "Prezzo medio e quantità per data", (560, 130, 700, 550), scatter_roles),
     ]
 
 
 def _slicer_objects(mode: str) -> dict:
-    """Build slicer settings: style and hidden inner header (the container title is the label). In: mode (str, 'Between' for dates or 'Dropdown'). Out: objects (dict)."""
-    return {
-        "data": [{"properties": {"mode": {"expr": {"Literal": {"Value": f"'{mode}'"}}}}}],
-        "header": [{"properties": {"show": {"expr": {"Literal": {"Value": "false"}}}}}],
+    """Build slicer settings: style, hidden inner header (the container title is the label) and, for dropdowns, multi-selection. In: mode (str, 'Between' for dates or 'Dropdown'). Out: objects (dict)."""
+    def literal(value: str) -> dict:
+        return {"expr": {"Literal": {"Value": value}}}
+
+    objects = {
+        "data": [{"properties": {"mode": literal(f"'{mode}'")}}],
+        "header": [{"properties": {"show": literal("false")}}],
     }
+    if mode == "Dropdown":
+        objects["selection"] = [{"properties": {"singleSelect": literal("false"), "strictSingleSelect": literal("false")}}]
+    return objects
+
+
+def _pivot_objects() -> dict:
+    """Build pivot table settings: columns share the width instead of overflowing next to other visuals. In: none. Out: objects (dict)."""
+    return {"columnHeaders": [{"properties": {"autoSizeColumnWidth": {"expr": {"Literal": {"Value": "false"}}}}}]}
 
 
 def _build_report_theme() -> dict:
@@ -457,34 +492,44 @@ def _build_report_theme() -> dict:
     }
 
 
-def _build_visual(
-    name: str,
-    visual_type: str,
-    title: str,
-    position: tuple[int, int, int, int],
-    roles: list[tuple[str, str, str, str]],
-    objects: dict | None = None,
-) -> dict:
-    """Build a PBIR visual from projections and page coordinates. In: name, visual_type, title (str), position (x,y,width,height), roles (role, entity, property, kind tuples), objects (dict|None, visual settings). Out: visual definition (dict)."""
+def _build_container(name: str, position: tuple[int, int, int, int], visual: dict) -> dict:
+    """Wrap a visual with its name and page coordinates. In: name (str), position (x, y, width, height), visual (dict). Out: PBIR visual container (dict)."""
     x, y, width, height = position
     return {
         "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
         "name": name,
         "position": {"x": x, "y": y, "z": 0, "height": height, "width": width, "tabOrder": y + x},
-        "visual": _build_visual_content(visual_type, title, roles, objects),
+        "visual": visual,
     }
+
+
+def _build_visual(
+    name: str,
+    visual_type: str,
+    title: str,
+    position: tuple[int, int, int, int],
+    roles: list[tuple[str, ...]],
+    objects: dict | None = None,
+    sort: tuple[str, str, str] | None = None,
+) -> dict:
+    """Build a PBIR visual from projections and page coordinates. In: name, visual_type, title (str), position (x,y,width,height), roles ((role, entity, property, kind[, display name]) tuples), objects (dict|None, visual settings), sort ((entity, property, kind)|None, descending). Out: visual definition (dict)."""
+    return _build_container(name, position, _build_visual_content(visual_type, title, roles, objects, sort))
 
 
 def _build_visual_content(
     visual_type: str,
     title: str,
-    roles: list[tuple[str, str, str, str]],
+    roles: list[tuple[str, ...]],
     objects: dict | None = None,
+    sort: tuple[str, str, str] | None = None,
 ) -> dict:
-    """Build the query, settings and title properties for a visual. In: visual_type (str), title (str), roles (projection tuples), objects (dict|None). Out: visual content (dict)."""
+    """Build the query, settings and title properties for a visual. In: visual_type (str), title (str), roles (projection tuples), objects (dict|None), sort ((entity, property, kind)|None). Out: visual content (dict)."""
+    query = {"queryState": _build_visual_query_state(roles)}
+    if sort:
+        query["sortDefinition"] = {"sort": [{"field": _build_visual_projection(*sort)["field"], "direction": "Descending"}]}
     content = {
         "visualType": visual_type,
-        "query": {"queryState": _build_visual_query_state(roles)},
+        "query": query,
         "visualContainerObjects": {
             "title": [
                 {
@@ -502,11 +547,14 @@ def _build_visual_content(
     return content
 
 
-def _build_visual_query_state(roles: list[tuple[str, str, str, str]]) -> dict:
-    """Build visual query projections by role. In: roles (projection tuples). Out: queryState object (dict)."""
+def _build_visual_query_state(roles: list[tuple[str, ...]]) -> dict:
+    """Build visual query projections by role (a role can hold several fields). In: roles ((role, entity, property, kind[, display name]) tuples). Out: queryState object (dict)."""
     query_state = {}
-    for role, entity, prop, field_type in roles:
-        query_state[role] = {"projections": [_build_visual_projection(entity, prop, field_type)]}
+    for role, entity, prop, field_type, *display_name in roles:
+        projection = _build_visual_projection(entity, prop, field_type)
+        if display_name:
+            projection["displayName"] = display_name[0]
+        query_state.setdefault(role, {"projections": []})["projections"].append(projection)
     return query_state
 
 

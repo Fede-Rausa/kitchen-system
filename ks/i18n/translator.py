@@ -1,10 +1,8 @@
 """Lightweight IT/EN internationalization helpers for Kitchen System."""
 
-import json
-from pathlib import Path
+from ks.i18n.translations import TRANSLATIONS
 
-SUPPORTED_LANGUAGES = ("it", "en")
-_I18N_DIR = Path(__file__).resolve().parent
+SUPPORTED_LANGUAGES = tuple(TRANSLATIONS)
 _CURRENT_LANG = "it"
 _TRANSLATIONS: dict[str, str] = {}
 
@@ -13,9 +11,7 @@ def load_language(lang: str) -> str:
     """Load translations for the given language code. In: lang (str: 'it' or 'en'). Out: active lang code (str)."""
     global _CURRENT_LANG, _TRANSLATIONS
     code = lang if lang in SUPPORTED_LANGUAGES else "it"
-    path = _I18N_DIR / f"{code}.json"
-    with open(path, "r", encoding="utf-8") as f:
-        _TRANSLATIONS = json.load(f)
+    _TRANSLATIONS = TRANSLATIONS[code]
     _CURRENT_LANG = code
     return _CURRENT_LANG
 

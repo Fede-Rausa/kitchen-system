@@ -12,7 +12,7 @@
    - Le funzioni di uso frequente (Cassa, Notebook) sono subito raggiungibili; quelle di configurazione o analisi avanzata (SQL, Plot, ML) vivono in sezioni separate così non intimidiscono chi usa solo la cassa.
 2. **Linguaggio umano e multilingua coerente (`IT` / `EN`)**
    - L'utente può scegliere la lingua (**Italiano** o **Inglese**) già nella **schermata di avvio** (prima di aprire un progetto) e cambiarla in qualsiasi momento da `Impostazioni Generali` (`app_config.json`).
-   - Nessuna stringa visibile deve essere scritta a mano mescolando le lingue: tutti i testi passano da un dizionario leggero (`ks/i18n/it.json`, `ks/i18n/en.json`) tramite helper `t("chiave")`.
+   - Nessuna stringa visibile deve essere scritta a mano mescolando le lingue: tutti i testi passano da un dizionario leggero (`ks/i18n/translations.py`, con `it.json` / `en.json` come specchietti in repo) tramite helper `t("chiave")`.
    - Non mostrare mai nomi di colonne DB o gergo tecnico all'utente:
      - Usa *"Ordine #014"* / *"Order #014"* invece di `invoice_id`
      - Usa *"Subtotale"* / *"Sconti"* / *"Totale da pagare"* (o *"Subtotal"* / *"Discounts"* / *"Total due"*) invece di `base_price` / `tot_discounts` / `final_price`
@@ -124,7 +124,7 @@ Layout ottimizzato per velocità e zero errori:
 ## 5. Checklist Rapida di Qualità UI (per ogni nuovo modulo)
 
 Prima di considerare finito un modulo UI, verificare:
-- [ ] Tutti i testi passano da `t("...")` (`it.json` / `en.json`), senza stringhe hardcoded miste né nomi tecnici di database.
+- [ ] Tutti i testi passano da `t("...")` (`translations.py`, specchiato in `it.json` / `en.json`), senza stringhe hardcoded miste né nomi tecnici di database.
 - [ ] La schermata si adatta bene sia a `960x620` che a schermo intero (nessun testo o pulsante tagliato).
 - [ ] È leggibile sia in **Dark mode** che in **Light mode**.
 - [ ] Ogni pulsante distruttivo è rosso e chiede conferma.

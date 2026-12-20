@@ -1,9 +1,11 @@
-"""Parse docs/ks_schema.dbml and generate the machine-readable docs/schema.json."""
+"""Parse the DBML text shipped inside the app and generate the machine-readable docs/schema.json."""
 
 from collections import deque
 import json
 from pathlib import Path
 import re
+
+from ks.datacenter.ks_schema_dbml import KS_SCHEMA_DBML
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DBML_PATH = REPO_ROOT / "docs" / "ks_schema.dbml"
@@ -169,12 +171,11 @@ def parse_dbml(dbml_text: str) -> dict:
 
 
 def generate_schema_json(
-    dbml_path: Path | str = DEFAULT_DBML_PATH,
+    dbml_text: str = KS_SCHEMA_DBML,
     output_path: Path | str = DEFAULT_SCHEMA_JSON_PATH,
 ) -> dict:
-    """Parse docs/ks_schema.dbml and write docs/schema.json. In: dbml_path (Path|str), output_path (Path|str). Out: schema dict."""
-    text = Path(dbml_path).read_text(encoding="utf-8")
-    schema = parse_dbml(text)
+    """Parse embedded DBML text and write docs/schema.json. In: dbml_text (str), output_path (Path|str). Out: schema dict."""
+    schema = parse_dbml(dbml_text)
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:

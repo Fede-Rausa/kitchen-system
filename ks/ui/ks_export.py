@@ -1,9 +1,11 @@
 # FLOW: select_tables -> on_export_excel_click -> filedialog -> exporter.export_tables_to_excel -> status_var
+# FLOW: export_powerbi_button -> on_export_powerbi_click -> exporter.export_powerbi_sales_report -> status_var
 
 from tkinter import filedialog
 import customtkinter as ctk
 from CTkMessagebox import CTkMessagebox
 from ks.datacenter.exporter import export_tables_to_excel, list_exportable_tables
+from ks.datacenter.powerbi_exporter import export_powerbi_sales_report
 from ks.i18n.translator import t
 
 PRIMARY_GREEN = "#2E7D32"
@@ -11,7 +13,7 @@ PRIMARY_GREEN_HOVER = "#1B5E20"
 
 
 class ExportScreen(ctk.CTkFrame):
-    """Module 8 screen: M8a Excel export (.xlsx) and M8b Power BI (.pbip) status."""
+    """Module 8 screen: M8a Excel export (.xlsx) and M8b Power BI sales report export."""
 
     def __init__(self, master, app):
         """Initialize the Export screen. In: master, app (App). Out: None."""
@@ -78,7 +80,7 @@ class ExportScreen(ctk.CTkFrame):
         ).grid(row=0, column=0)
 
     def build_powerbi_card(self) -> None:
-        """Build M8b Power BI (.pbip) blocked status card without placeholder generation. In: none. Out: None."""
+        """Build M8b Power BI sales report export card. In: none. Out: None."""
         card = ctk.CTkFrame(self, corner_radius=8)
         card.grid(row=2, column=0, sticky="ew", padx=12, pady=(4, 6))
         card.grid_columnconfigure(0, weight=1)
@@ -88,12 +90,22 @@ class ExportScreen(ctk.CTkFrame):
         )
         ctk.CTkLabel(
             card,
-            text=t("export.pbi_blocked"),
+            text=t("export.pbi_hint"),
             font=("Segoe UI", 12),
-            text_color=("#B71C1C", "#EF9A9A"),
-            wraplength=880,
+            text_color=("gray35", "gray70"),
+            wraplength=820,
             justify="left",
-        ).grid(row=1, column=0, sticky="w", padx=12, pady=(0, 12))
+        ).grid(row=1, column=0, sticky="w", padx=12, pady=(0, 10))
+        ctk.CTkButton(
+            card,
+            text=t("export.run_powerbi"),
+            height=38,
+            width=200,
+            font=("Segoe UI", 13, "bold"),
+            fg_color=PRIMARY_GREEN,
+            hover_color=PRIMARY_GREEN_HOVER,
+            command=self.on_export_powerbi_click,
+        ).grid(row=2, column=0, sticky="e", padx=12, pady=(0, 12))
 
     def build_status_bar(self) -> None:
         """Build bottom status bar. In: none. Out: None."""
@@ -164,3 +176,20 @@ class ExportScreen(ctk.CTkFrame):
             self.status_var.set(t("export.excel_ok", count=res["tables_exported"], path=res["path"]))
         except Exception as exc:
             CTkMessagebox(title=t("common.error"), message=t("export.excel_err", error=str(exc)), icon="cancel")
+
+    def on_export_powerbi_click(self) -> None:
+        """Create a Power BI sales report in the active project's PowerBI folder. In: none. Out: None."""
+        project_dir = self.app.active_project_dir
+        project_settings = self.app.project_settings
+        if project_dir is None or project_settings is None:
+            CTkMessagebox(title=t("common.error"), message=t("export.pbi_err", error="Nessun progetto attivo."), icon="cancel")
+            return
+        try:
+            report_path = export_powerbi_sales_report(
+                project_dir,
+                csv_separator=project_settings.get("csv_separator", ";"),
+            )
+        except Exception as exc:
+            CTkMessagebox(title=t("common.error"), message=t("export.pbi_err", error=str(exc)), icon="cancel")
+            return
+        self.status_var.set(t("export.pbi_ok", path=str(report_path)))

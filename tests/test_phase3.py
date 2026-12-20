@@ -16,6 +16,8 @@ from ks.datacenter.exporter import (
 )
 from ks.datacenter.ks_datacenter import Datacenter
 from ks.datacenter.ks_general_settings import ProjectSettings
+from ks.datacenter.powerbi_exporter import export_powerbi_sales_report
+from ks.datacenter.schema import CORE_SCHEMA, TABLE_ORDER
 from ks.datacenter.notebook_logic import (
     MAX_EXPR_LENGTH,
     safe_evaluate_arithmetic,
@@ -314,7 +316,7 @@ class TestM7NotebookAndCalculator(unittest.TestCase):
 
 
 class TestM8aExcelExport(unittest.TestCase):
-    """Tests for M8a Excel workbook export, sheet sanitization, and error safety."""
+    """Tests for M8a Excel and M8b Power BI exports."""
 
     def test_sheet_name_sanitization_and_uniqueness(self):
         """Verify Excel sheet names respect <=31 chars, strip invalid chars and stay distinct. In: none. Out: None."""
@@ -357,6 +359,54 @@ class TestM8aExcelExport(unittest.TestCase):
                 self.assertIn("invoices", wb_xml)
                 self.assertIn("products", wb_xml)
                 self.assertIn("top_products", wb_xml)
+
+    def test_powerbi_sales_report_contains_model_visuals_and_project_paths(self):
+        """Verify the PBIP export contains schema relationships, the selected dashboard visuals, and project CSV paths. In: none. Out: None."""
+        with tempfile.TemporaryDirectory() as tmp:
+            project = create_project(Path(tmp), "PowerBIDemo", demo=True)
+            pbip_path = export_powerbi_sales_report(project, csv_separator=";")
+            package = pbip_path.parent
+            stem = pbip_path.stem
+            model_path = package / f"{stem}.SemanticModel" / "model.bim"
+            report_definition = package / f"{stem}.Report" / "definition"
+
+            pbip = json.loads(pbip_path.read_text(encoding="utf-8"))
+            model = json.loads(model_path.read_text(encoding="utf-8"))["model"]
+            expressions = {entry["name"]: entry["expression"] for entry in model["expressions"]}
+            tables = {table["name"]: table for table in model["tables"]}
+            expected_relationships = sum(len(spec["fks"]) for spec in CORE_SCHEMA.values())
+            relationships = {item["name"]: item for item in model["relationships"]}
+            visual_files = list((report_definition / "pages" / "sales_overview" / "visuals").glob("*/visual.json"))
+            visual_types = {
+                json.loads(path.read_text(encoding="utf-8"))["visual"]["visualType"]
+                for path in visual_files
+            }
+
+            self.assertEqual(pbip["artifacts"][0]["report"]["path"], f"{stem}.Report")
+            self.assertEqual(set(tables), set(TABLE_ORDER))
+            self.assertEqual(len(model["relationships"]), expected_relationships)
+            self.assertFalse(relationships["rel_voucher_types_prod_id"]["isActive"])
+            self.assertNotIn("isActive", relationships["rel_voucher_types_category_id"])
+            self.assertIn(str((project / "csv").resolve()), expressions["ProjectCsvFolder"])
+            self.assertEqual(expressions["CsvSeparator"], '";" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]')
+            self.assertEqual(
+                visual_types,
+                {"cardVisual", "lineChart", "clusteredBarChart"},
+            )
+            self.assertEqual(len(visual_files), 5)
+            self.assertEqual(len(tables["invoices"]["measures"]), 3)
+
+    def test_powerbi_export_never_overwrites_existing_report(self):
+        """Verify repeated PBIP exports use a new package name and preserve the first report. In: none. Out: None."""
+        with tempfile.TemporaryDirectory() as tmp:
+            project = create_project(Path(tmp), "PowerBINoOverwrite", demo=True)
+            first = export_powerbi_sales_report(project)
+            first_bytes = first.read_bytes()
+            second = export_powerbi_sales_report(project)
+
+            self.assertNotEqual(first.parent, second.parent)
+            self.assertEqual(first.read_bytes(), first_bytes)
+            self.assertTrue(second.is_file())
 
 
 if __name__ == "__main__":

@@ -16,6 +16,8 @@ from ks.datacenter.exporter import (
 )
 from ks.datacenter.ks_datacenter import Datacenter
 from ks.datacenter.ks_general_settings import ProjectSettings
+from ks.datacenter.powerbi_exporter import export_powerbi_sales_report
+from ks.datacenter.schema import CORE_SCHEMA, TABLE_ORDER
 from ks.datacenter.notebook_logic import (
     MAX_EXPR_LENGTH,
     safe_evaluate_arithmetic,
@@ -322,7 +324,7 @@ class TestM7NotebookAndCalculator(unittest.TestCase):
 
 
 class TestM8aExcelExport(unittest.TestCase):
-    """Tests for M8a Excel workbook export, sheet sanitization, and error safety."""
+    """Tests for M8a Excel and M8b Power BI exports."""
 
     def test_sheet_name_sanitization_and_uniqueness(self):
         """Verify Excel sheet names respect <=31 chars, strip invalid chars and stay distinct. In: none. Out: None."""
@@ -365,6 +367,116 @@ class TestM8aExcelExport(unittest.TestCase):
                 self.assertIn("invoices", wb_xml)
                 self.assertIn("products", wb_xml)
                 self.assertIn("top_products", wb_xml)
+
+    def test_powerbi_sales_report_contains_model_visuals_and_project_paths(self):
+        """Verify the PBIP export contains schema relationships, the selected dashboard visuals, and project CSV paths. In: none. Out: None."""
+        with tempfile.TemporaryDirectory() as tmp:
+            project = create_project(Path(tmp), "PowerBIDemo", demo=True)
+            pbip_path = export_powerbi_sales_report(project, csv_separator=";")
+            package = pbip_path.parent
+            stem = pbip_path.stem
+            model_path = package / f"{stem}.SemanticModel" / "model.bim"
+            report_definition = package / f"{stem}.Report" / "definition"
+
+            pbip = json.loads(pbip_path.read_text(encoding="utf-8"))
+            model = json.loads(model_path.read_text(encoding="utf-8"))["model"]
+            expressions = {entry["name"]: entry["expression"] for entry in model["expressions"]}
+            tables = {table["name"]: table for table in model["tables"]}
+            expected_relationships = sum(len(spec["fks"]) for spec in CORE_SCHEMA.values())
+            relationships = {item["name"]: item for item in model["relationships"]}
+            visual_files = list((report_definition / "pages" / "sales_overview" / "visuals").glob("*/visual.json"))
+            visual_types = {
+                json.loads(path.read_text(encoding="utf-8"))["visual"]["visualType"]
+                for path in visual_files
+            }
+
+            self.assertEqual(pbip["artifacts"][0]["report"]["path"], f"{stem}.Report")
+            self.assertEqual(set(tables), set(TABLE_ORDER))
+            self.assertEqual(len(model["relationships"]), expected_relationships)
+            self.assertFalse(relationships["rel_voucher_types_prod_id"]["isActive"])
+            self.assertNotIn("isActive", relationships["rel_voucher_types_category_id"])
+            self.assertIn(str((project / "csv").resolve()), expressions["ProjectCsvFolder"])
+            self.assertEqual(expressions["CsvSeparator"], '";" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]')
+            self.assertEqual(
+                visual_types,
+                {"textbox", "slicer", "cardVisual", "lineStackedColumnComboChart", "donutChart", "clusteredBarChart"},
+            )
+            self.assertEqual(len(visual_files), 8)
+            self.assertEqual(len(tables["invoices"]["measures"]), 3)
+
+    def test_powerbi_report_pages_use_existing_model_fields_and_do_not_overlap(self):
+        """Verify every page visual references real model columns/measures, fits the canvas without overlaps, and the theme is registered on disk. In: none. Out: None."""
+        with tempfile.TemporaryDirectory() as tmp:
+            project = create_project(Path(tmp), "PowerBIPages", demo=True)
+            pbip_path = export_powerbi_sales_report(project)
+            package, stem = pbip_path.parent, pbip_path.stem
+            report_dir = package / f"{stem}.Report"
+            model = json.loads((package / f"{stem}.SemanticModel" / "model.bim").read_text(encoding="utf-8"))["model"]
+            fields = {
+                table["name"]: {
+                    "Column": {column["name"] for column in table["columns"]},
+                    "Measure": {measure["name"] for measure in table.get("measures", [])},
+                }
+                for table in model["tables"]
+            }
+            pages = json.loads((report_dir / "definition" / "pages" / "pages.json").read_text(encoding="utf-8"))
+            self.assertEqual(pages["pageOrder"], ["sales_overview", "products", "categories"])
+
+            for page_name in pages["pageOrder"]:
+                visuals = [
+                    json.loads(path.read_text(encoding="utf-8"))
+                    for path in (report_dir / "definition" / "pages" / page_name / "visuals").glob("*/visual.json")
+                ]
+                self.assertGreaterEqual(len(visuals), 6)
+                self.assertEqual(sum(v["visual"]["visualType"] == "textbox" for v in visuals), 1, f"one header on {page_name}")
+                for visual in visuals:
+                    query = visual["visual"].get("query", {})
+                    used = [p["field"] for role in query.get("queryState", {}).values() for p in role["projections"]]
+                    used += [item["field"] for item in query.get("sortDefinition", {}).get("sort", [])]
+                    for field in used:
+                        if "Aggregation" in field:
+                            field = field["Aggregation"]["Expression"]
+                        kind, reference = next(iter(field.items()))
+                        entity = reference["Expression"]["SourceRef"]["Entity"]
+                        self.assertIn(reference["Property"], fields[entity][kind], f"{page_name}: {entity}.{reference['Property']}")
+                    if visual["visual"]["visualType"] == "cardVisual":
+                        self.assertGreaterEqual(visual["position"]["height"], 140, "cards below 140 px clip their content")
+                        self.assertGreaterEqual(visual["position"]["width"], 290)
+                        label = visual["visual"]["objects"]["label"][0]["properties"]["show"]["expr"]["Literal"]["Value"]
+                        self.assertEqual(label, "false", "KPI title would be shown twice")
+                    if page_name != "sales_overview" and visual["name"] == "item_filter":
+                        selection = visual["visual"]["objects"]["selection"][0]["properties"]
+                        self.assertEqual(selection["singleSelect"]["expr"]["Literal"]["Value"], "false")
+                    if visual["visual"]["visualType"] == "pivotTable":
+                        self.assertEqual(len(visual["visual"]["query"]["queryState"]["Values"]["projections"]), 2)
+                boxes = [visual["position"] for visual in visuals]
+                for box in boxes:
+                    self.assertLessEqual(box["x"] + box["width"], 1280)
+                    self.assertLessEqual(box["y"] + box["height"], 720)
+                for index, first in enumerate(boxes):
+                    for second in boxes[index + 1:]:
+                        separated = (
+                            first["x"] + first["width"] <= second["x"] or second["x"] + second["width"] <= first["x"]
+                            or first["y"] + first["height"] <= second["y"] or second["y"] + second["height"] <= first["y"]
+                        )
+                        self.assertTrue(separated, f"overlapping visuals on {page_name}")
+
+            report = json.loads((report_dir / "definition" / "report.json").read_text(encoding="utf-8"))
+            theme_item = report["resourcePackages"][0]["items"][0]
+            self.assertEqual(report["themeCollection"]["customTheme"]["name"], theme_item["name"])
+            self.assertTrue((report_dir / "StaticResources" / "RegisteredResources" / theme_item["path"]).is_file())
+
+    def test_powerbi_export_never_overwrites_existing_report(self):
+        """Verify repeated PBIP exports use a new package name and preserve the first report. In: none. Out: None."""
+        with tempfile.TemporaryDirectory() as tmp:
+            project = create_project(Path(tmp), "PowerBINoOverwrite", demo=True)
+            first = export_powerbi_sales_report(project)
+            first_bytes = first.read_bytes()
+            second = export_powerbi_sales_report(project)
+
+            self.assertNotEqual(first.parent, second.parent)
+            self.assertEqual(first.read_bytes(), first_bytes)
+            self.assertTrue(second.is_file())
 
 
 if __name__ == "__main__":

@@ -254,5 +254,8 @@
   "export.excel_ok": "Esportate {count} tabelle in '{path}'.",
   "export.excel_err": "Impossibile scrivere il file Excel (verifica che non sia aperto): {error}",
   "export.pbi_title": "Export Power BI (.pbip)",
-  "export.pbi_blocked": "BLOCCATO: nessun template .pbip completo trovato nel workspace. Aggiungi una cartella template .pbip con modello semantico e relazioni per abilitare questa funzione."
+  "export.pbi_hint": "Crea un report vendite con modello e relazioni completi. All'apertura in Power BI Desktop, i dati vengono letti dai CSV di questo progetto.",
+  "export.run_powerbi": "Crea report Power BI",
+  "export.pbi_ok": "Report Power BI creato: '{path}'. Apri il file .pbip con Power BI Desktop.",
+  "export.pbi_err": "Impossibile creare il report Power BI: {error}"
 }

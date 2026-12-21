@@ -94,6 +94,11 @@ class CTkSpinbox(ctk.CTkFrame):
         self.count = value
         self.set_entry()
 
+    def set_text(self, text: str) -> None:
+        """Update spinbox label text in place without altering quantity. In: text (str). Out: None."""
+        self.text = text
+        self.label.configure(text=self.text + self.sep)
+
 def count_digits(my_float):
     tf = str(my_float)
     if '.' in tf:

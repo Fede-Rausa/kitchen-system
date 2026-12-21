@@ -419,7 +419,7 @@ class CassaScreen(ctk.CTkFrame):
                 int(m["menu_id"]),
                 str(m["menu_name"]),
                 round(self.historical_menu_discounts.get(int(m["menu_id"]), float(m["discount_amount"])), 2),
-                round(float(self.dc.compute_menu_prices(int(m["menu_id"]))["final_price"]), 2),
+                round(self._menu_final_prices.get(int(m["menu_id"]), 0.0), 2),
             )
             for m in self.active_menus
         )
@@ -449,11 +449,16 @@ class CassaScreen(ctk.CTkFrame):
     def reload_catalog(self) -> None:
         """Reload active categories, products, menus and vouchers from datacenter; rebuild panels only if catalog changed. In: none. Out: None."""
         self.currency = self.app.project_settings.get("currency", "€")
-        self.categories = self.dc.get_table_dicts("categories", active_only=True)
         self.all_categories = {int(c["cat_id"]): c for c in self.dc.get_table_dicts("categories")}
         self.all_products = {int(p["prod_id"]): p for p in self.dc.get_table_dicts("products")}
+        self._prod_cats = {pid: int(p["category_id"]) for pid, p in self.all_products.items()}
         self.active_menus = self.dc.get_table_dicts("menu_discounts", active_only=True)
+        self._menus_by_id = {int(m["menu_id"]): str(m["menu_name"]) for m in self.active_menus}
         self.menu_rules = self.dc.get_table_dicts("menu_rules")
+        self._menu_final_prices = {
+            int(m["menu_id"]): float(self.dc.compute_menu_prices(int(m["menu_id"]))["final_price"])
+            for m in self.active_menus
+        }
 
         today = date.today()
         all_vouchers = self.dc.get_table_dicts("voucher_types")
@@ -479,6 +484,36 @@ class CassaScreen(ctk.CTkFrame):
 
         self._refresh_invoice_dropdown()
         self._update_summary_title()
+        self.update_totals_ui()
+
+    def update_currency(self) -> None:
+        """Update currency symbols across spinbox labels and summary totals without resetting the current order. In: none. Out: None."""
+        self.currency = self.app.project_settings.get("currency", "€")
+        for pid, sb in self.prod_spinboxes.items():
+            prod = self.all_products.get(pid)
+            if not prod:
+                continue
+            price = self.active_prices.get(pid, float(prod["prod_price"]))
+            suffix = " [off]" if not prod["is_active"] else ""
+            sb.set_text(f"{prod['prod_name']}{suffix} — {self.currency} {price:.2f}")
+        for menu in self.active_menus:
+            mid = int(menu["menu_id"])
+            sb = self.menu_spinboxes.get(mid)
+            if sb is None:
+                continue
+            disc = self.historical_menu_discounts.get(mid, float(menu["discount_amount"]))
+            final_price = self._menu_final_prices.get(mid, 0.0)
+            sb.set_text(f"{menu['menu_name']} (-{self.currency} {disc:.2f} | {self.currency} {final_price:.2f})")
+        for v in self.active_vouchers:
+            vid = int(v["voucher_id"])
+            val = self.historical_voucher_values.get(vid, float(v["value"]))
+            prc = self.historical_voucher_prices.get(vid, float(v["price"]))
+            if vid in self.v_used_spinboxes:
+                self.v_used_spinboxes[vid].set_text(f"{v['voucher_name']}  [-{self.currency} {val:.2f}]")
+            if vid in self.v_sold_spinboxes:
+                self.v_sold_spinboxes[vid].set_text(f"{v['voucher_name']}  [+{self.currency} {prc:.2f}]")
+        if self._last_catalog_signature is not None:
+            self._last_catalog_signature = (self.currency, *self._last_catalog_signature[1:])
         self.update_totals_ui()
 
     def _rebuild_products_panel(self) -> None:
@@ -570,8 +605,8 @@ class CassaScreen(ctk.CTkFrame):
         for idx, menu in enumerate(self.active_menus):
             mid = int(menu["menu_id"])
             disc = self.historical_menu_discounts.get(mid, float(menu["discount_amount"]))
-            prices = self.dc.compute_menu_prices(mid)
-            label = f"{menu['menu_name']} (-{self.currency} {disc:.2f} | {self.currency} {prices['final_price']:.2f})"
+            final_price = self._menu_final_prices.get(mid, 0.0)
+            label = f"{menu['menu_name']} (-{self.currency} {disc:.2f} | {self.currency} {final_price:.2f})"
             sb = CTkSpinbox(
                 self.menus_scroll,
                 text=label,
@@ -651,7 +686,7 @@ class CassaScreen(ctk.CTkFrame):
 
     def _collect_qty_state(self) -> tuple[dict[int, int], dict[int, int], dict[int, int], dict[int, int], list[str]]:
         """Validate all spinbox quantities against integer type and [min, max] limits without altering typed text. In: none. Out: (prod_qtys, menu_qtys, v_used, v_sold, errors)."""
-        menus_by_id = {int(m["menu_id"]): str(m["menu_name"]) for m in self.active_menus}
+        menus_by_id = self._menus_by_id
         groups = [
             (
                 self.prod_spinboxes,
@@ -684,16 +719,22 @@ class CassaScreen(ctk.CTkFrame):
                     out[item_id] = val
         return groups[0][2], groups[1][2], groups[2][2], groups[3][2], errors
 
-    def _sync_voucher_limits(self, clamp: bool = True) -> None:
-        """Update Use Voucher spinbox max limits; optionally clamp existing valid values when product/menu counts drop. In: clamp (bool). Out: None."""
-        prod_qtys = self._get_product_qtys()
-        menu_qtys = self._get_menu_qtys()
-        prod_cats = {pid: int(p["category_id"]) for pid, p in self.all_products.items()}
+    def _sync_voucher_limits(
+        self,
+        clamp: bool = True,
+        prod_qtys: dict[int, int] | None = None,
+        menu_qtys: dict[int, int] | None = None,
+    ) -> None:
+        """Update Use Voucher spinbox max limits; optionally clamp existing valid values when product/menu counts drop. In: clamp (bool), prod_qtys, menu_qtys. Out: None."""
+        if prod_qtys is None:
+            prod_qtys = self._get_product_qtys()
+        if menu_qtys is None:
+            menu_qtys = self._get_menu_qtys()
         for vid, sb in self.v_used_spinboxes.items():
             voucher = self.vouchers_by_id.get(vid)
             if not voucher:
                 continue
-            limit = max_usable_voucher_qty(voucher, prod_qtys, menu_qtys, prod_cats)
+            limit = max_usable_voucher_qty(voucher, prod_qtys, menu_qtys, self._prod_cats)
             sb.max = 100 if limit is None else limit
             if clamp:
                 val = sb.parse_int()
@@ -702,11 +743,14 @@ class CassaScreen(ctk.CTkFrame):
 
     def on_product_qty_changed(self) -> None:
         """Recalculate phantom menus (if autofill enabled), voucher limits and totals. In: none. Out: None."""
+        prod_qtys = self._get_product_qtys()
         if self.autofill_var.get():
-            phantom = compute_phantom_menus(self._get_product_qtys(), self.active_menus, self.menu_rules)
+            phantom = compute_phantom_menus(prod_qtys, self.active_menus, self.menu_rules)
             for mid, sb in self.menu_spinboxes.items():
                 sb.set(phantom.get(mid, 0))
-        self._sync_voucher_limits(clamp=True)
+            self._sync_voucher_limits(clamp=True, prod_qtys=prod_qtys, menu_qtys={mid: q for mid, q in phantom.items() if q > 0})
+        else:
+            self._sync_voucher_limits(clamp=True, prod_qtys=prod_qtys)
         self.update_totals_ui()
 
     def on_autofill_toggle(self) -> None:
@@ -819,7 +863,7 @@ class CassaScreen(ctk.CTkFrame):
 
     def _refresh_invoice_dropdown(self) -> None:
         """Populate the searchable invoice selector with existing invoice IDs and clear stale selection. In: none. Out: None."""
-        ids = [str(int(r["invoice_id"])).zfill(3) for r in self.dc.get_table_dicts("invoices")]
+        ids = [str(int(inv_id)).zfill(3) for inv_id in self.dc.database["invoices"]["invoice_id"].to_list()]
         self.invoice_search.configure_values(list(reversed(ids)))
         if self.invoice_search.get().strip() not in ids:
             self.invoice_search.set("")
@@ -856,6 +900,11 @@ class CassaScreen(ctk.CTkFrame):
         current_prices = {pid: float(p["prod_price"]) for pid, p in self.all_products.items()}
         self.active_prices = resolve_update_prices(bundle["orders_products"], current_prices)
         self.extra_product_ids = {int(r["prod_id"]) for r in bundle["orders_products"]}
+
+        self.historical_menu_discounts = {int(m["menu_id"]): float(m["discount_amount"]) for m in self.active_menus}
+        all_vouchers = list(self.vouchers_by_id.values())
+        self.historical_voucher_values = {int(v["voucher_id"]): float(v["value"]) for v in all_vouchers}
+        self.historical_voucher_prices = {int(v["voucher_id"]): float(v["price"]) for v in all_vouchers}
 
         for r in bundle["orders_menu_used"]:
             self.historical_menu_discounts[int(r["menu_id"])] = float(r["unit_discount"])
@@ -924,8 +973,7 @@ class CassaScreen(ctk.CTkFrame):
             CTkMessagebox(title=t("common.warning"), message=t("pos.error.invalid_date"), icon="warning")
             return
 
-        prod_cats = {pid: int(p["category_id"]) for pid, p in self.all_products.items()}
-        v_errors = validate_voucher_usage(v_used, prod_qtys, menu_qtys, self.vouchers_by_id, prod_cats)
+        v_errors = validate_voucher_usage(v_used, prod_qtys, menu_qtys, self.vouchers_by_id, self._prod_cats)
         if v_errors:
             CTkMessagebox(title=t("common.warning"), message="\n".join(v_errors), icon="warning")
             return

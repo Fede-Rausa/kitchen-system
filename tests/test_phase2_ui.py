@@ -633,6 +633,97 @@ class TestPhase2Widgets(unittest.TestCase):
         self.app.open_project(good_proj)
         self.assertEqual(self.app.active_project_dir, good_proj)
 
+    def test_currency_change_updates_cassa_and_dimensions_without_losing_state(self):
+        """Verify changing currency in Settings updates Cassa & Dimensioni symbols immediately while preserving ongoing order and unsaved Dimensioni edits. In: none. Out: None."""
+        orig_cassa = self.cassa
+        self.cassa.prod_spinboxes[1].add(1)  # 7.50
+        self.cassa.customer_entry.insert(0, "Mario")
+
+        self.app.show_screen("dimensions")
+        dims = self.app.screens["dimensions"]
+        menu_tab = dims.tabs["dim.tab.menus"]
+        menu_tab.row_entries[0]["name"].insert("end", " X")
+        menu_tab.mark_dirty()
+
+        self.app.show_screen("settings")
+        sett = self.app.screens["settings"]
+        sett.currency_combo.set("$")
+        sett.on_save_click()
+
+        # Same screen instances (workspace not rebuilt)
+        self.assertIs(self.app.screens["cassa"], orig_cassa)
+        self.assertIs(self.app.screens["dimensions"], dims)
+
+        # Cassa updated currency without losing quantities, customer, or converting amounts
+        self.assertIn("$ 7.50", self.cassa.prod_spinboxes[1].text)
+        self.assertEqual(self.cassa.subtotal_var.get(), "$ 7.50")
+        self.assertEqual(self.cassa.total_var.get(), "$ 7.50")
+        self.assertEqual(int(self.cassa.prod_spinboxes[1].get()), 1)
+        self.assertEqual(self.cassa.customer_entry.get(), "Mario")
+
+        # Dimensioni updated currency in preview while preserving dirty unsaved edit
+        self.assertIn("$", menu_tab.row_entries[0]["preview_label"].cget("text"))
+        self.assertTrue(menu_tab.dirty)
+        self.assertTrue(menu_tab.row_entries[0]["name"].get().endswith(" X"))
+
+    def test_block2_dirty_menu_preview_consecutive_historical_and_failed_generale(self):
+        """Verify Block 2: dirty menu preview updates on product price save, consecutive historical invoice loads reset stale discounts, and failed product save does not leave empty 'Generale'. In: none. Out: None."""
+        from datetime import date, time
+        from unittest.mock import patch
+        import ks.ui.ks_dimensions as ks_dim_mod
+
+        # 1. Dirty Menu tab preview updates when product price is saved
+        self.app.show_screen("dimensions")
+        dims = self.app.screens["dimensions"]
+        menu_tab = dims.tabs["dim.tab.menus"]
+        prod_tab = dims.tabs["dim.tab.products"]
+        menu_tab.row_entries[0]["name"].insert("end", " (draft)")
+        menu_tab.mark_dirty()
+        prod_tab.row_entries[0]["price"].delete(0, "end")
+        prod_tab.row_entries[0]["price"].insert(0, "8.50")
+        prod_tab.on_save_click()
+        self.assertEqual(menu_tab.row_entries[0]["preview_label"].cget("text"), "€ 11.00 → € 9.50")
+        self.assertTrue(menu_tab.dirty)
+
+        # 2. Consecutive historical invoice loads do not leak stale menu discounts
+        inv_old = self.app.dc.save_invoice_atomic(
+            invoice={"base_price": 10.0, "total_discounts": 4.0, "final_price": 6.0, "ts_date": date(2026, 8, 20), "ts_time": time(12, 0), "payment_method": "cash"},
+            products_rows=[{"prod_id": 1, "qty": 1, "unit_price": 7.5}, {"prod_id": 6, "qty": 1, "unit_price": 2.5}],
+            menu_rows=[{"menu_id": 1, "qty": 1, "unit_discount": 4.0}],
+        )
+        inv_new = self.app.dc.save_invoice_atomic(
+            invoice={"base_price": 10.0, "total_discounts": 1.5, "final_price": 8.5, "ts_date": date(2026, 8, 21), "ts_time": time(12, 0), "payment_method": "cash"},
+            products_rows=[{"prod_id": 1, "qty": 1, "unit_price": 7.5}, {"prod_id": 6, "qty": 1, "unit_price": 2.5}],
+            menu_rows=[],
+        )
+        self.cassa.on_mode_change(t("pos.mode.update"))
+        self.cassa.invoice_search.set(str(inv_old).zfill(3))
+        self.cassa.on_load_invoice_click()
+        self.assertEqual(self.cassa.historical_menu_discounts[1], 4.0)
+
+        self.cassa.invoice_search.set(str(inv_new).zfill(3))
+        self.cassa.on_load_invoice_click()
+        self.assertEqual(self.cassa.historical_menu_discounts[1], 1.5)
+
+        # 3. Failed save of first product in empty project does not leave empty 'Generale'
+        tmp2 = tempfile.TemporaryDirectory()
+        try:
+            app2, _ = _make_isolated_app(Path(tmp2.name), demo=False)
+            app2.show_screen("dimensions")
+            ptab2 = app2.screens["dimensions"].tabs["dim.tab.products"]
+            ptab2.on_add_click()
+            ptab2.row_entries[0]["name"].insert(0, "Acqua")
+            ptab2.row_entries[0]["price"].delete(0, "end")
+            ptab2.row_entries[0]["price"].insert(0, "1.50")
+            ptab2.on_add_click()  # second row has empty name -> fails validation
+            with patch.object(ks_dim_mod, "CTkMessagebox"):
+                ptab2.on_save_click()
+            self.assertEqual(len(app2.dc.get_table_dicts("categories")), 0)
+            self.assertEqual(len(app2.dc.get_table_dicts("products")), 0)
+            app2.destroy()
+        finally:
+            tmp2.cleanup()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -191,13 +191,15 @@ class GeneralSettingsScreen(ctk.CTkFrame):
 
         old_theme = self.app.project_settings.get("color_theme", "blue")
         old_lang = get_language()
+        old_currency = self.app.project_settings.get("currency", "€")
+        new_currency = self.currency_combo.get()
 
         self.app.project_settings.update(
             {
                 "printer_name": printer_val,
                 "receipt_copies": copies,
                 "receipt_template": self.receipt_tpl_combo.get(),
-                "currency": self.currency_combo.get(),
+                "currency": new_currency,
                 "appearance_mode": mode_val,
                 "color_theme": theme_val,
             }
@@ -216,6 +218,8 @@ class GeneralSettingsScreen(ctk.CTkFrame):
                 self.app.build_project_workspace(initial_screen="settings")
         else:
             ctk.set_appearance_mode(mode_val)
+            if new_currency != old_currency:
+                self.app.on_currency_updated()
 
     def refresh_receipt_templates(self) -> None:
         """Refresh the receipt template dropdown when returning to General Settings. In: none. Out: None."""

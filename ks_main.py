@@ -143,6 +143,15 @@ class App(ctk.CTk):
         if cassa is not None and hasattr(cassa, "reload_catalog"):
             cassa.reload_catalog()
 
+    def on_currency_updated(self) -> None:
+        """Update currency symbols in Cassa and Dimensioni without rebuilding the workspace or losing unsaved state. In: none. Out: None."""
+        dims = self.screens.get("dimensions")
+        if dims is not None and hasattr(dims, "refresh_currency"):
+            dims.refresh_currency()
+        cassa = self.screens.get("cassa")
+        if cassa is not None and hasattr(cassa, "update_currency"):
+            cassa.update_currency()
+
     def set_language(self, lang: str, stay_on: str | None = None) -> None:
         """Persist a new UI language and rebuild the active screen. In: lang (str), stay_on (str|None). Out: None."""
         active_lang = load_language(lang)

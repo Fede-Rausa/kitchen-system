@@ -329,6 +329,34 @@ class _ProductsTab(_BaseTableTab):
         )
         return entry
 
+    def on_save_click(self) -> None:
+        """Pre-validate all product rows before creating 'Generale', and clean up 'Generale' if saving fails. In: none. Out: None."""
+        try:
+            for entry in self.row_entries:
+                name = entry["name"].get().strip()
+                if not name:
+                    raise ValueError("Product name cannot be empty.")
+                price = float(entry["price"].get().strip())
+                if price < 0:
+                    raise ValueError("Product price must be >= 0.")
+        except Exception as exc:
+            CTkMessagebox(title=t("common.error"), message=str(exc), icon="cancel")
+            return
+
+        had_generale = any(
+            str(c["cat_name"]).strip().lower() == "generale" for c in self.dc.get_table_dicts("categories")
+        )
+        super().on_save_click()
+        # If save failed (tab still dirty) and 'Generale' was newly created without products, remove it
+        if self.dirty and not had_generale:
+            for c in self.dc.get_table_dicts("categories"):
+                if str(c["cat_name"]).strip().lower() == "generale":
+                    cid = int(c["cat_id"])
+                    if not self.dc.is_referenced("categories", cid):
+                        self.dc.delete_row_by_pk("categories", cid)
+                        self.refresh_lookups()
+                        self.app.on_dimensions_updated()
+
     def extract_row(self, entry: dict) -> dict:
         """Extract product dict from row widgets, creating 'Generale' on save if no category exists yet. In: entry (dict). Out: dict."""
         name = entry["name"].get().strip()
@@ -395,7 +423,8 @@ class _MenusTab(_BaseTableTab):
             rule_count = 0
             preview_text = "—"
 
-        ctk.CTkLabel(frame, text=preview_text, font=("Segoe UI", 12)).grid(row=0, column=2, padx=6, pady=4)
+        preview_lbl = ctk.CTkLabel(frame, text=preview_text, font=("Segoe UI", 12))
+        preview_lbl.grid(row=0, column=2, padx=6, pady=4)
 
         rules_btn = ctk.CTkButton(
             frame,
@@ -413,6 +442,7 @@ class _MenusTab(_BaseTableTab):
             "pk": mid,
             "name": name_entry,
             "discount": disc_entry,
+            "preview_label": preview_lbl,
             "active_var": active_var,
             "search_text": lambda: name_entry.get(),
         }
@@ -420,6 +450,16 @@ class _MenusTab(_BaseTableTab):
             row=0, column=5, padx=6, pady=4
         )
         return entry
+
+    def refresh_previews(self) -> None:
+        """Update menu price previews in place (including currency) without discarding unsaved edits. In: none. Out: None."""
+        cur = self.app.project_settings.get("currency", "€")
+        for entry in getattr(self, "row_entries", []):
+            mid = entry.get("pk")
+            lbl = entry.get("preview_label")
+            if mid is not None and lbl is not None:
+                prices = self.dc.compute_menu_prices(int(mid))
+                lbl.configure(text=f"{cur} {prices['base_price']:.2f} → {cur} {prices['final_price']:.2f}")
 
     def _after_rules_saved(self) -> None:
         """Refresh tab previews and notify cassa after menu rules change. In: none. Out: None."""
@@ -723,7 +763,8 @@ class _RecipesTab(_BaseTableTab):
             line_count = 0
             cost_text = "—"
 
-        ctk.CTkLabel(frame, text=cost_text).grid(row=0, column=2, padx=6, pady=4)
+        cost_lbl = ctk.CTkLabel(frame, text=cost_text)
+        cost_lbl.grid(row=0, column=2, padx=6, pady=4)
         ctk.CTkButton(
             frame,
             text=t("dim.edit_ingredients", count=line_count),
@@ -739,6 +780,7 @@ class _RecipesTab(_BaseTableTab):
             "pk": rid,
             "prod": prod_combo,
             "qty": qty_entry,
+            "cost_label": cost_lbl,
             "active_var": active_var,
             "search_text": lambda: prod_combo.get(),
         }
@@ -746,6 +788,21 @@ class _RecipesTab(_BaseTableTab):
             row=0, column=5, padx=6, pady=4
         )
         return entry
+
+    def refresh_previews(self) -> None:
+        """Update recipe cost previews in place (including currency) without discarding unsaved edits. In: none. Out: None."""
+        cur = self.app.project_settings.get("currency", "€")
+        for entry in getattr(self, "row_entries", []):
+            rid = entry.get("pk")
+            lbl = entry.get("cost_label")
+            if rid is not None and lbl is not None:
+                cost = compute_recipe_cost(
+                    int(rid),
+                    self.dc.database["ingredients_recipes"],
+                    self.dc.database["ingredients"],
+                    self.dc.database["uom_conversions"],
+                )
+                lbl.configure(text=f"{cur} {cost:.2f}")
 
     def extract_row(self, entry: dict) -> dict:
         """Extract recipe dict from row widgets. In: entry (dict). Out: dict."""
@@ -984,10 +1041,16 @@ class DimensionsScreen(ctk.CTkFrame):
         self.inventory_tab.grid(row=3, column=0, sticky="nsew")
 
     def refresh_tabs(self) -> None:
-        """Refresh lookups (and reload clean tabs) across all dimension tabs after a save. In: none. Out: None."""
+        """Refresh lookups (and reload clean tabs, or update previews on dirty tabs) across all dimension tabs after a save. In: none. Out: None."""
         all_tabs = [*self.tabs.values(), self.expenses_tab, self.inventory_tab]
         for tab in all_tabs:
             if not tab.dirty:
                 tab.reload()
             else:
                 tab.refresh_lookups()
+                if hasattr(tab, "refresh_previews"):
+                    tab.refresh_previews()
+
+    def refresh_currency(self) -> None:
+        """Update currency symbols across Dimensioni previews without discarding unsaved edits. In: none. Out: None."""
+        self.refresh_tabs()

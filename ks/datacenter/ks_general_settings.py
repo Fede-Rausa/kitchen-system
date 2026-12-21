@@ -1,12 +1,35 @@
 """Per-project settings (projects/<name>/json/settings.json) and safe printer discovery."""
 
 import json
+import os
 from pathlib import Path
+import tempfile
 
 VALID_SEPARATORS = (";", "\t", "|")
 VALID_APPEARANCE_MODES = ("dark", "light")
 VALID_COLOR_THEMES = ("blue", "dark-blue", "green")
 SUPPORTED_CURRENCIES = ("€", "$", "£", "CHF")
+
+
+class UnreadableSettingsError(ValueError):
+    """Raised when an existing settings.json file cannot be read or parsed as a JSON object."""
+
+
+def _write_json_safe(path: Path, payload: object) -> None:
+    """Write JSON to a temp file in the same directory, close it, and replace target on success. In: path (Path), payload (object). Out: None."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2, ensure_ascii=False)
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def default_project_settings(csv_separator: str = ";") -> dict:
@@ -63,7 +86,7 @@ class ProjectSettings:
         self.load()
 
     def load(self) -> dict:
-        """Load settings.json from disk, creating defaults if missing. In: none. Out: settings dict."""
+        """Load settings.json from disk, creating defaults if missing; raise without overwriting if unreadable. In: none. Out: settings dict."""
         defaults = default_project_settings(self.default_separator)
         if not self.file_path.exists():
             self.settings = defaults
@@ -72,18 +95,16 @@ class ProjectSettings:
         try:
             with open(self.file_path, "r", encoding="utf-8") as f:
                 loaded = json.load(f)
-        except (OSError, json.JSONDecodeError):
-            self.settings = defaults
-            self.save()
-            return self.settings
+        except (OSError, json.JSONDecodeError) as exc:
+            raise UnreadableSettingsError(f"Unreadable settings file '{self.file_path.name}': {exc}") from exc
+        if not isinstance(loaded, dict):
+            raise UnreadableSettingsError(f"Invalid settings format in '{self.file_path.name}': expected JSON object.")
         self.settings = {**defaults, **{k: v for k, v in loaded.items() if k in defaults}}
         return self.settings
 
     def save(self) -> None:
-        """Write current settings dict to settings.json. In: none. Out: None (writes JSON)."""
-        self.file_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(self.file_path, "w", encoding="utf-8") as f:
-            json.dump(self.settings, f, indent=2, ensure_ascii=False)
+        """Write current settings dict to settings.json via temp file + os.replace. In: none. Out: None (writes JSON)."""
+        _write_json_safe(self.file_path, self.settings)
 
     def get(self, key: str, default=None):
         """Read one setting value. In: key (str), default (Any). Out: setting value."""

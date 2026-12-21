@@ -2,9 +2,10 @@
 
 from pathlib import Path
 import customtkinter as ctk
+from CTkMessagebox import CTkMessagebox
 from ks.datacenter.app_config import load_app_config, save_app_config
 from ks.datacenter.ks_datacenter import Datacenter
-from ks.datacenter.ks_general_settings import ProjectSettings
+from ks.datacenter.ks_general_settings import ProjectSettings, UnreadableSettingsError
 from ks.i18n.translator import load_language, t
 from ks.ui.ks_cassa import CassaScreen
 from ks.ui.ks_dimensions import DimensionsScreen
@@ -73,8 +74,18 @@ class App(ctk.CTk):
     def open_project(self, project_dir: Path | str, initial_screen: str = "cassa") -> None:
         """Load a project's settings and datacenter, then mount the project workspace. In: project_dir (Path|str), initial_screen (str). Out: None."""
         path = Path(project_dir)
+        try:
+            settings = ProjectSettings(path)
+        except UnreadableSettingsError:
+            CTkMessagebox(
+                title=t("common.error"),
+                message="Impossibile aprire il progetto: il file delle impostazioni non è leggibile. Il file non è stato modificato.",
+                icon="cancel",
+            )
+            return
+
         self.active_project_dir = path
-        self.project_settings = ProjectSettings(path)
+        self.project_settings = settings
         self.dc = Datacenter(path, separator=self.project_settings.get("csv_separator", ";"))
 
         self.app_config["last_opened_project"] = path.name
@@ -124,7 +135,10 @@ class App(ctk.CTk):
             screen.tkraise()
 
     def on_dimensions_updated(self) -> None:
-        """Refresh the Cassa screen immediately when any dimension table changes. In: none. Out: None."""
+        """Refresh Dimensions lookups and the Cassa screen immediately when any dimension table changes. In: none. Out: None."""
+        dims = self.screens.get("dimensions")
+        if dims is not None and hasattr(dims, "refresh_tabs"):
+            dims.refresh_tabs()
         cassa = self.screens.get("cassa")
         if cassa is not None and hasattr(cassa, "reload_catalog"):
             cassa.reload_catalog()

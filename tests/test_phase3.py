@@ -107,6 +107,14 @@ class TestM6PrinterEngine(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 save_template(valid_path, {"b1": {"boxType": "textBox", "text": "Hi"}}, overwrite=False)
 
+            # S1b: failed os.replace leaves existing template intact and removes temp file
+            before_text = valid_path.read_text(encoding="utf-8")
+            with patch("ks.datacenter.ks_general_settings.os.replace", side_effect=OSError("replace failed")):
+                with self.assertRaises(OSError):
+                    save_template(valid_path, {"b1": {"boxType": "textBox", "text": "Changed"}}, overwrite=True)
+            self.assertEqual(valid_path.read_text(encoding="utf-8"), before_text)
+            self.assertEqual(list(folder.glob("*.tmp")), [])
+
     def test_print_failure_does_not_lose_saved_invoice_and_reprint_does_not_duplicate(self):
         """Verify Cassa saves order BEFORE printing, keeps it on print error, and reprint does not add rows. In: none. Out: None."""
         with tempfile.TemporaryDirectory() as tmp:

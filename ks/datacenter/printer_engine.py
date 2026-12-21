@@ -4,7 +4,7 @@ from datetime import datetime
 import json
 from pathlib import Path
 import re
-from ks.datacenter.ks_general_settings import is_printing_available
+from ks.datacenter.ks_general_settings import _write_json_safe, is_printing_available
 
 SUPPORTED_BOX_TYPES = (
     "textBox",
@@ -225,11 +225,11 @@ def ensure_default_templates(project_dir: Path | str) -> None:
 
     rec_default = rec_dir / "default_receipt.json"
     if not any(rec_dir.glob("*.json")):
-        rec_default.write_text(json.dumps(default_receipt_template(), indent=2, ensure_ascii=False), encoding="utf-8")
+        _write_json_safe(rec_default, default_receipt_template())
 
     vou_default = vou_dir / "default_voucher.json"
     if not any(vou_dir.glob("*.json")):
-        vou_default.write_text(json.dumps(default_voucher_template(), indent=2, ensure_ascii=False), encoding="utf-8")
+        _write_json_safe(vou_default, default_voucher_template())
 
 
 def safe_resolve_template_path(folder: Path | str, filename: str) -> Path:
@@ -276,13 +276,12 @@ def load_template(path: Path | str) -> dict:
 
 
 def save_template(path: Path | str, data: dict, overwrite: bool = True) -> Path:
-    """Validate and save a JSON printer template to disk. In: path (Path|str), data (dict), overwrite (bool). Out: saved Path."""
+    """Validate and save a JSON printer template to disk via temp file + os.replace. In: path (Path|str), data (dict), overwrite (bool). Out: saved Path."""
     validated = validate_template(data)
     p = Path(path)
     if not overwrite and p.exists():
         raise FileExistsError(f"Template '{p.name}' already exists.")
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(validated, indent=2, ensure_ascii=False), encoding="utf-8")
+    _write_json_safe(p, validated)
     return p
 
 

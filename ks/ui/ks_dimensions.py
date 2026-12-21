@@ -160,13 +160,27 @@ class _BaseTableTab(ctk.CTkFrame):
         """Remove an unreferenced row or warn user to deactivate if referenced. In: entry (dict). Out: None."""
         pk_val = entry.get("pk")
         if pk_val is not None and self.dc.is_referenced(self.table_name, pk_val):
-            CTkMessagebox(title=t("common.warning"), message=t("dim.cannot_delete_ref"), icon="warning")
+            dirty_tabs = self._find_other_dirty_tabs()
+            msg = t("dim.cannot_delete_ref_dirty", tabs=", ".join(dirty_tabs)) if dirty_tabs else t("dim.cannot_delete_ref")
+            CTkMessagebox(title=t("common.warning"), message=msg, icon="warning")
             return
         if pk_val is not None:
             self.deleted_pks.append(pk_val)
         entry["frame"].destroy()
         self.row_entries.remove(entry)
         self.mark_dirty()
+
+    def _find_other_dirty_tabs(self) -> list[str]:
+        """Return display names of other Dimensions tabs that have unsaved changes. In: none. Out: list[str]."""
+        dims = getattr(self.app, "screens", {}).get("dimensions")
+        if dims is None or not hasattr(dims, "tabs"):
+            return []
+        named_tabs = [(t(k), tab) for k, tab in dims.tabs.items()]
+        if hasattr(dims, "expenses_tab"):
+            named_tabs.append((t("dim.expenses_section"), dims.expenses_tab))
+        if hasattr(dims, "inventory_tab"):
+            named_tabs.append((t("dim.inventory_section"), dims.inventory_tab))
+        return [label for label, tab in named_tabs if tab is not self and tab.dirty]
 
     def on_save_click(self) -> None:
         """Validate and persist all additions, updates and deletions via datacenter. In: none. Out: None."""
@@ -262,16 +276,18 @@ class _ProductsTab(_BaseTableTab):
         super().__init__(master, app, "products", "dim.add_product", cols)
 
     def refresh_lookups(self) -> None:
-        """Reload category lookup options. In: none. Out: None."""
+        """Reload category lookup options and update existing dropdowns. In: none. Out: None."""
         cats = self.dc.get_table_dicts("categories")
         self.cat_label_to_id = {f"{c['cat_name']} (#{c['cat_id']})": int(c["cat_id"]) for c in cats}
         self.cat_id_to_label = {v: k for k, v in self.cat_label_to_id.items()}
+        cat_labels = list(self.cat_label_to_id.keys()) or ["Generale"]
+        for entry in getattr(self, "row_entries", []):
+            combo = entry.get("category")
+            if combo is not None:
+                combo.configure(values=cat_labels)
 
     def can_add_row(self) -> bool:
-        """Ensure at least one category exists before adding a product. In: none. Out: bool."""
-        if not self.cat_label_to_id:
-            CTkMessagebox(title=t("common.warning"), message=t("dim.empty_categories"), icon="warning")
-            return False
+        """Allow adding products even when no categories exist yet (defaults to Generale on save). In: none. Out: bool."""
         return True
 
     def build_row_widgets(self, frame: ctk.CTkFrame, row_data: dict | None) -> dict:
@@ -292,7 +308,7 @@ class _ProductsTab(_BaseTableTab):
         price_entry.bind("<KeyRelease>", lambda _e: self.mark_dirty())
         price_entry.grid(row=0, column=1, padx=6, pady=4)
 
-        cat_labels = list(self.cat_label_to_id.keys())
+        cat_labels = list(self.cat_label_to_id.keys()) or ["Generale"]
         cat_combo = ctk.CTkComboBox(frame, values=cat_labels, state="readonly", command=lambda _v: self.mark_dirty())
         cat_combo.set(self.cat_id_to_label.get(int(row_data["category_id"]), cat_labels[0]) if row_data else cat_labels[0])
         cat_combo.grid(row=0, column=2, sticky="ew", padx=6, pady=4)
@@ -314,17 +330,29 @@ class _ProductsTab(_BaseTableTab):
         return entry
 
     def extract_row(self, entry: dict) -> dict:
-        """Extract product dict from row widgets. In: entry (dict). Out: dict."""
+        """Extract product dict from row widgets, creating 'Generale' on save if no category exists yet. In: entry (dict). Out: dict."""
         name = entry["name"].get().strip()
         if not name:
             raise ValueError("Product name cannot be empty.")
         price = float(entry["price"].get().strip())
         if price < 0:
             raise ValueError("Product price must be >= 0.")
+        cat_label = entry["category"].get()
+        cat_id = self.cat_label_to_id.get(cat_label)
+        if cat_id is None and cat_label == "Generale":
+            existing = [c for c in self.dc.get_table_dicts("categories") if str(c["cat_name"]).strip().lower() == "generale"]
+            if existing:
+                cat_id = int(existing[0]["cat_id"])
+            else:
+                created = self.dc.insert_row("categories", {"cat_name": "Generale", "color": "#3B8ED0", "is_active": True})
+                cat_id = int(created["cat_id"])
+            self.refresh_lookups()
+        if cat_id is None:
+            raise ValueError("Please select a valid category.")
         return {
             "prod_name": name,
             "prod_price": round(price, 2),
-            "category_id": self.cat_label_to_id[entry["category"].get()],
+            "category_id": cat_id,
             "is_active": entry["active_var"].get(),
         }
 
@@ -954,3 +982,12 @@ class DimensionsScreen(ctk.CTkFrame):
         )
         self.inventory_tab = _InventoryTab(costs_tab, self.app)
         self.inventory_tab.grid(row=3, column=0, sticky="nsew")
+
+    def refresh_tabs(self) -> None:
+        """Refresh lookups (and reload clean tabs) across all dimension tabs after a save. In: none. Out: None."""
+        all_tabs = [*self.tabs.values(), self.expenses_tab, self.inventory_tab]
+        for tab in all_tabs:
+            if not tab.dirty:
+                tab.reload()
+            else:
+                tab.refresh_lookups()

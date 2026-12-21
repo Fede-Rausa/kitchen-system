@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+import ks.datacenter.ks_datacenter as ks_dc_mod
 from ks.datacenter.app_config import load_app_config, save_app_config
 from ks.datacenter.dbml_to_schema import DEFAULT_DBML_PATH, DEFAULT_SCHEMA_JSON_PATH, parse_dbml
 from ks.datacenter.ks_datacenter import Datacenter
@@ -194,6 +196,90 @@ class TestDatacenterAndSchema(unittest.TestCase):
         self.assertEqual(len(self.dc.database["invoices"]), 0)
         self.assertEqual(len(self.dc.database["orders_products"]), 0)
 
+    def _seed_full_order(self) -> int:
+        """Create fake catalog entities and one invoice with all 4 child tables. In: none. Out: invoice_id (int)."""
+        cat = self.dc.insert_row("categories", {"cat_name": "Pizza", "color": "#E74C3C"})
+        prod = self.dc.insert_row("products", {"prod_name": "Margherita", "prod_price": 7.5, "category_id": cat["cat_id"]})
+        menu = self.dc.insert_row("menu_discounts", {"menu_name": "Menu Test", "discount_amount": 1.5})
+        self.dc.insert_row("menu_rules", {"menu_id": menu["menu_id"], "prod_id": prod["prod_id"], "qty": 1})
+        voucher = self.dc.insert_row(
+            "voucher_types",
+            {
+                "voucher_name": "Buono 5",
+                "voucher_type": "custom",
+                "price": 5.0,
+                "value": 5.0,
+                "printer_template": "default_voucher.json",
+            },
+        )
+        return self.dc.save_invoice_atomic(
+            invoice={
+                "base_price": 12.5,
+                "total_discounts": 6.5,
+                "final_price": 6.0,
+                "ts_date": date(2026, 8, 20),
+                "ts_time": time(12, 30, 0),
+                "payment_method": "cash",
+                "customer_name": "Test User",
+            },
+            products_rows=[{"prod_id": prod["prod_id"], "qty": 1, "unit_price": 7.5}],
+            menu_rows=[{"menu_id": menu["menu_id"], "qty": 1, "unit_discount": 1.5}],
+            voucher_used_rows=[{"voucher_id": voucher["voucher_id"], "qty": 1, "voucher_value": 5.0}],
+            voucher_sold_rows=[{"voucher_id": voucher["voucher_id"], "qty": 1, "unit_price": 5.0}],
+        )
+
+    def test_delete_last_invoice_rollback_on_mid_write_error(self):
+        """Verify mid-write error in delete_last_invoice restores touched CSVs and memory state. In: none. Out: None."""
+        inv_id = self._seed_full_order()
+        real_write = ks_dc_mod._atomic_write_csv
+
+        def fail_on_third_write(df, path, sep):
+            if path.name == "orders_voucher_used.csv" and len(df) == 0:
+                real_write(df, path, sep)
+                raise OSError("Simulated write failure on orders_voucher_used.csv")
+            real_write(df, path, sep)
+
+        with patch.object(ks_dc_mod, "_atomic_write_csv", side_effect=fail_on_third_write):
+            with self.assertRaises(OSError):
+                self.dc.delete_last_invoice()
+
+        # In-memory state must still contain the invoice and all 4 child tables
+        mem_bundle = self.dc.get_invoice_bundle(inv_id)
+        self.assertIsNotNone(mem_bundle)
+        self.assertEqual(len(mem_bundle["orders_products"]), 1)
+        self.assertEqual(len(mem_bundle["orders_menu_used"]), 1)
+        self.assertEqual(len(mem_bundle["orders_voucher_used"]), 1)
+        self.assertEqual(len(mem_bundle["orders_voucher_sold"]), 1)
+
+        # Re-read CSVs from disk to confirm full restoration
+        reloaded_dc = Datacenter(self.dc.project_dir)
+        disk_bundle = reloaded_dc.get_invoice_bundle(inv_id)
+        self.assertIsNotNone(disk_bundle)
+        self.assertEqual(len(disk_bundle["orders_products"]), 1)
+        self.assertEqual(len(disk_bundle["orders_menu_used"]), 1)
+        self.assertEqual(len(disk_bundle["orders_voucher_used"]), 1)
+        self.assertEqual(len(disk_bundle["orders_voucher_sold"]), 1)
+
+    def test_delete_last_invoice_reports_uncertain_files_on_restore_failure(self):
+        """Verify delete_last_invoice names uncertain CSVs when rollback itself fails. In: none. Out: None."""
+        self._seed_full_order()
+        real_write = ks_dc_mod._atomic_write_csv
+
+        def fail_write_and_restore(df, path, sep):
+            if path.name == "orders_voucher_used.csv" and len(df) == 0:
+                raise OSError("Simulated write failure")
+            if path.name == "orders_menu_used.csv" and len(df) > 0:
+                raise OSError("Simulated restore failure")
+            real_write(df, path, sep)
+
+        with patch.object(ks_dc_mod, "_atomic_write_csv", side_effect=fail_write_and_restore):
+            with self.assertRaises(RuntimeError) as ctx:
+                self.dc.delete_last_invoice()
+
+        msg = str(ctx.exception)
+        self.assertIn("orders_menu_used.csv", msg)
+        self.assertNotIn("invoices.csv", msg)
+
     def test_execute_select_is_read_only(self):
         """Verify execute_select allows SELECT and blocks mutating statements. In: none. Out: None."""
         self.dc.insert_row("categories", {"cat_name": "Pizza", "color": "#E74C3C"})
@@ -269,6 +355,30 @@ class TestProjectManagerAndDemo(unittest.TestCase):
             self.assertEqual(reloaded.get("receipt_copies"), 2)
             self.assertEqual(reloaded.get("appearance_mode"), "light")
             self.assertIsInstance(list_available_printers(), list)
+
+    def test_s1b_settings_safe_write_and_unreadable_preserved(self):
+        """Verify S1b: missing settings.json still creates defaults, failed replace keeps original and cleans tmp, and unreadable file is not overwritten. In: none. Out: None."""
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "ProjS1b"
+            proj.mkdir()
+            # Missing settings.json -> creates defaults as before
+            ps = ProjectSettings(proj)
+            self.assertTrue(ps.file_path.exists())
+            original_text = ps.file_path.read_text(encoding="utf-8")
+
+            # Failed os.replace -> raises, leaves original intact, cleans temp file
+            with patch("ks.datacenter.ks_general_settings.os.replace", side_effect=OSError("replace failed")):
+                with self.assertRaises(OSError):
+                    ps.update({"currency": "$"})
+            self.assertEqual(ps.file_path.read_text(encoding="utf-8"), original_text)
+            self.assertEqual(list(ps.file_path.parent.glob("*.tmp")), [])
+
+            # Unreadable settings.json -> raises ValueError without overwriting
+            corrupt_content = "{unreadable json"
+            ps.file_path.write_text(corrupt_content, encoding="utf-8")
+            with self.assertRaises(ValueError):
+                ProjectSettings(proj)
+            self.assertEqual(ps.file_path.read_text(encoding="utf-8"), corrupt_content)
 
 
 if __name__ == "__main__":

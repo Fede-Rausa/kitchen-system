@@ -270,19 +270,47 @@ class Datacenter:
             raise
 
     def delete_last_invoice(self) -> int | None:
-        """Cascade-delete the invoice with the highest invoice_id. In: none. Out: deleted invoice_id (int) or None."""
+        """Cascade-delete the invoice with the highest invoice_id, with best-effort CSV rollback on write failure. In: none. Out: deleted invoice_id (int) or None."""
         inv_df = self.database["invoices"]
         if inv_df.is_empty():
             return None
         last_id = int(inv_df.select(pl.col("invoice_id").max()).item())
-        child_tables = ["orders_products", "orders_menu_used", "orders_voucher_used", "orders_voucher_sold"]
-        for child_table in child_tables:
-            self.database[child_table] = self.database[child_table].filter(pl.col("invoice_id") != last_id)
-            _atomic_write_csv(self.database[child_table], self.csv_dir / f"{child_table}.csv", self.separator)
-        self.database["invoices"] = inv_df.filter(pl.col("invoice_id") != last_id)
-        _atomic_write_csv(self.database["invoices"], self.csv_dir / "invoices.csv", self.separator)
-        self.update_sql_context()
-        return last_id
+        affected = [
+            "orders_products",
+            "orders_menu_used",
+            "orders_voucher_used",
+            "orders_voucher_sold",
+            "invoices",
+        ]
+        backup = {t: self.database[t].clone() for t in affected}
+        updated = {t: self.database[t].filter(pl.col("invoice_id") != last_id) for t in affected}
+
+        touched: list[str] = []
+        try:
+            for t in affected:
+                touched.append(t)
+                _atomic_write_csv(updated[t], self.csv_dir / f"{t}.csv", self.separator)
+            for t in affected:
+                self.database[t] = updated[t]
+            self.update_sql_context()
+            return last_id
+        except Exception as write_exc:
+            for t in affected:
+                self.database[t] = backup[t]
+            self.update_sql_context()
+
+            uncertain_files: list[str] = []
+            for t in touched:
+                try:
+                    _atomic_write_csv(backup[t], self.csv_dir / f"{t}.csv", self.separator)
+                except Exception as rb_exc:
+                    uncertain_files.append(f"{t}.csv ({rb_exc})")
+
+            if uncertain_files:
+                raise RuntimeError(
+                    f"Delete failed ({write_exc}); rollback incomplete, uncertain CSV files: {', '.join(uncertain_files)}"
+                ) from write_exc
+            raise
 
     def get_table_dicts(self, table_name: str, active_only: bool = False) -> list[dict]:
         """Return rows of a core table as a list of dicts. In: table_name (str), active_only (bool). Out: list[dict]."""

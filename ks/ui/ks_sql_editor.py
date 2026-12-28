@@ -59,8 +59,8 @@ class SQLEditorScreen(ctk.CTkFrame):
         """Build screen title and subtitle. In: none. Out: None."""
         hdr = ctk.CTkFrame(self, fg_color="transparent")
         hdr.grid(row=0, column=0, columnspan=3, sticky="ew", padx=12, pady=(10, 4))
-        ctk.CTkLabel(hdr, text=t("title"), font=("Segoe UI", 18, "bold")).grid(row=0, column=0, sticky="w")
-        ctk.CTkLabel(hdr, text=t("subtitle"), font=("Segoe UI", 12), text_color=("gray35", "gray70")).grid(
+        ctk.CTkLabel(hdr, text=t("SQL editor"), font=("Segoe UI", 18, "bold")).grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(hdr, text=t("write sql queries to explore your data. Select a table from the list to get started."), font=("Segoe UI", 12), text_color=("gray35", "gray70")).grid(
             row=1, column=0, sticky="w"
         )
 

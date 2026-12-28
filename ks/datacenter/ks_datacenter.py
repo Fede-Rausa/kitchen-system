@@ -371,3 +371,11 @@ class Datacenter:
         if _FORBIDDEN_SQL_RE.search(cleaned):
             raise ValueError("Mutating SQL statements are forbidden in read-only mode.")
         return self.ctx.execute(cleaned)
+
+    def get_all_table_names(self) -> list[str]:
+        """Return all table names (core + derived). In: none. Out: list[str]."""
+        return list(self.database.keys()) + list(self.derived_tables.keys())
+
+    def get_derived_tables_info(self) -> dict[str, pl.DataFrame]:
+        """Return derived tables dict. In: none. Out: dict[str, pl.DataFrame]."""
+        return self.derived_tables

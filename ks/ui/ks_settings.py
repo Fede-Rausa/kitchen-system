@@ -147,6 +147,15 @@ class GeneralSettingsScreen(ctk.CTkFrame):
         self.theme_combo.set(settings.get("color_theme", "blue"))
         self.theme_combo.grid(row=row, column=1, sticky="w", padx=16, pady=10)
 
+        # SQL editor max rows
+        row += 1
+        ctk.CTkLabel(card, text=t("settings.sql_max_rows"), font=("Segoe UI", 13)).grid(
+            row=row, column=0, sticky="w", padx=16, pady=10
+        )
+        self.sql_max_rows_entry = ctk.CTkEntry(card, width=90)
+        self.sql_max_rows_entry.insert(0, str(settings.get("sql_max_rows", 100)))
+        self.sql_max_rows_entry.grid(row=row, column=1, sticky="w", padx=16, pady=10)
+
     def build_footer(self) -> None:
         """Build Save button and non-blocking status label. In: none. Out: None."""
         footer = ctk.CTkFrame(self, fg_color="transparent")
@@ -183,6 +192,14 @@ class GeneralSettingsScreen(ctk.CTkFrame):
             CTkMessagebox(title=t("common.warning"), message=t("settings.status.invalid_copies"), icon="warning")
             return
 
+        try:
+            sql_max_rows = int(self.sql_max_rows_entry.get().strip())
+            if sql_max_rows < 1:
+                raise ValueError
+        except ValueError:
+            CTkMessagebox(title=t("common.warning"), message=t("settings.status.invalid_sql_max_rows"), icon="warning")
+            return
+
         selected_printer = self.printer_combo.get()
         printer_val = None if selected_printer == t("common.none") else selected_printer
         mode_val = self._mode_map.get(self.appearance_combo.get(), "dark")
@@ -202,6 +219,7 @@ class GeneralSettingsScreen(ctk.CTkFrame):
                 "currency": new_currency,
                 "appearance_mode": mode_val,
                 "color_theme": theme_val,
+                "sql_max_rows": sql_max_rows,
             }
         )
         self.status_var.set(t("settings.status.saved"))

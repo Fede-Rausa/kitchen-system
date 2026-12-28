@@ -15,6 +15,7 @@ from ks.ui.ks_placeholder import PlaceholderScreen
 from ks.ui.ks_printer import PrinterEditorScreen
 from ks.ui.ks_projects import ProjectSessionScreen
 from ks.ui.ks_settings import GeneralSettingsScreen
+from ks.ui.ks_sql_editor import SQLEditorScreen
 from ks.ui.ks_texteditor import NotebookScreen
 
 
@@ -113,7 +114,7 @@ class App(ctk.CTk):
             "printer": lambda: PrinterEditorScreen(self.container, self),
             "notebook": lambda: NotebookScreen(self.container, self),
             "export": lambda: ExportScreen(self.container, self),
-            "sql": lambda: PlaceholderScreen(self.container, t("nav.analysis.sql"), "Fase 4 (M9)", proj_name, table_count),
+            "sql": lambda: SQLEditorScreen(self.container, self),
             "plot": lambda: PlaceholderScreen(self.container, t("nav.analysis.plot"), "Fase 4 (M10)", proj_name, table_count),
             "ml": lambda: PlaceholderScreen(self.container, t("nav.analysis.ml"), "Fase 4 (M11)", proj_name, table_count),
         }

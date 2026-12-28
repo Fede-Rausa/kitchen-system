@@ -43,6 +43,7 @@ def default_project_settings(csv_separator: str = ";") -> dict:
         "csv_separator": sep,
         "appearance_mode": "dark",
         "color_theme": "blue",
+        "sql_max_rows": 100,
     }
 
 
@@ -127,5 +128,10 @@ class ProjectSettings:
             self.settings["appearance_mode"] = values["appearance_mode"]
         if "color_theme" in values and values["color_theme"] in VALID_COLOR_THEMES:
             self.settings["color_theme"] = values["color_theme"]
+        if "sql_max_rows" in values:
+            max_rows = int(values["sql_max_rows"])
+            if max_rows < 1:
+                raise ValueError("sql_max_rows must be >= 1")
+            self.settings["sql_max_rows"] = max_rows
         self.save()
         return self.settings

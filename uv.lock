@@ -256,6 +256,18 @@ wheels = [
 ]
 
 [[package]]
+name = "ctktable"
+version = "1.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "customtkinter" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/72/17/7865e96995857a5056c51cc4997d2a2dadc06d8020079b922c6f6ed320a3/CTkTable-1.1.tar.gz", hash = "sha256:5c749124a888a17d129abb3d0afc9330c7dd5eb02e3bda8ffc6ff7b91461b076", size = 8880, upload-time = "2024-01-14T09:52:46.414Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/70/1a/9dfddc895d7252ecb23546d9b1edbf3960b2aa37550deba8070b8fc3ba97/CTkTable-1.1-py3-none-any.whl", hash = "sha256:a2615004bfb138618001c8b5fbf32accbd0142098cae4fb98d3043ae4e29b4d1", size = 9027, upload-time = "2024-01-14T09:52:44.838Z" },
+]
+
+[[package]]
 name = "customtkinter"
 version = "6.0.0"
 source = { registry = "https://pypi.org/simple" }
@@ -447,6 +459,7 @@ dependencies = [
     { name = "ctkdateentry" },
     { name = "ctkmenubarplus" },
     { name = "ctkmessagebox" },
+    { name = "ctktable" },
     { name = "customtkinter" },
     { name = "matplotlib" },
     { name = "networkx" },
@@ -465,6 +478,7 @@ requires-dist = [
     { name = "ctkdateentry", specifier = ">=0.1.2" },
     { name = "ctkmenubarplus", specifier = ">=1.3" },
     { name = "ctkmessagebox", specifier = ">=2.7" },
+    { name = "ctktable", specifier = ">=1.1" },
     { name = "customtkinter", specifier = ">=6.0.0" },
     { name = "matplotlib", specifier = ">=3.11.0" },
     { name = "networkx", specifier = ">=3.0" },
